@@ -1,0 +1,596 @@
+% AI: Search Methods for Problem Solving -- Week 1 notes
+% Compile with: pdflatex Week_01_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 1}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 1: Introduction, History and Philosophy of AI\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All seven lectures have transcripts, and one slide file covers the whole week.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+1.1 Introduction & Introduction & 1--8\\
+1.2 A decade of machine learning & A Decade of Machine Learning & 9--23\\
+1.3 Human cognitive architecture & Human Cognitive Architecture & 24--29\\
+1.4 History and philosophy & History and Philosophy & 30--45\\
+1.5 Minds and machines & Minds and Machines & 46--69\\
+1.6 Modern times & Modern Times & 70--86\\
+1.7 Problem solving & Problem Solving & 87--107\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{26} is slide 26 of \textit{Week 1.pptx}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{How to use this week.} There are no algorithms here, so there is little to calculate. Learn the \emph{definitions} and \emph{who said what}. The tables in 1.4, 1.5 and 1.6 are made for that. Lecture 1.7 is the bridge to the rest of the course.
+
+\newpage
+\section{Lecture 1.1: Introduction}
+\begin{idea}
+The goal is to build an \textbf{intelligent agent}: a program that acts by itself to reach its goals. To do this it needs a \emph{model of the world} in its ``head''. This course covers one part of the picture: solving problems by \textbf{search}. \src{1--8}
+\end{idea}
+\textbf{Link to what follows.} The rest of Week 1 explains where search fits into AI. The algorithms begin in Week 2.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Persistent & It is there all the time & It goes on existing between tasks \src{4}\\
+Autonomous & It acts by itself & No step-by-step control from outside \src{4}\\
+Proactive & It decides what to do next & It chooses which goals to pursue \src{4}\\
+Goal directed & It follows its goals & Users may also give goals \src{4}\\
+Model of the world & A simplified picture in its head & An \emph{abstraction} of reality \src{4}\\
+Self-aware agent & It is in its own picture & It models itself in that model \src{4}\\\bottomrule
+\end{tabularx}\end{center}
+\Needspace{7\baselineskip}
+\subsection{The information processing view}
+\src{5--6} An agent has three layers. It \textbf{senses}, \textbf{deliberates} and \textbf{acts}.
+\begin{center}
+\begin{tikzpicture}[b/.style={draw=ink,thick,rounded corners=3pt,minimum height=1.1cm,align=center,font=\small,inner xsep=7pt},e/.style={-Latex,thick}]
+\node[b,fill=black!8] (s) at (0,0){Signal\\processing};\node[b,fill=warnc!15] (n) at (3.8,0){Neuro-fuzzy\\systems};\node[b,fill=goalc!15] (y) at (7.6,0){Symbolic\\reasoning};\node[b,fill=black!8] (m) at (11.1,0){Motor\\control};
+\draw[e] (-2.4,0)--node[above,font=\footnotesize]{signal}(s);\draw[e] (s)--(n);\draw[e] (n)--node[above,font=\footnotesize]{symbol}(y);\draw[e] (y)--(m);\draw[e] (m)--node[above,font=\footnotesize]{signal}(13.1,0);
+\node[font=\footnotesize] at (0,-.95){sense};\node[font=\footnotesize] at (7.6,-.95){deliberate};\node[font=\footnotesize] at (11.1,-.95){act};
+\end{tikzpicture}\end{center}
+Signals come in. They are turned into \emph{symbols}. We reason with the symbols, and then send signals out. \textbf{This course is about the middle: symbolic reasoning}, also called \emph{classical AI}.
+
+\Needspace{7\baselineskip}
+\subsection{What does intelligence need?}
+\src{8, T 13:53}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+An agent must \dots & \textbf{For example} & \textbf{Field of AI}\\\midrule
+Remember the past, and learn from it & recognise faces & machine learning\\
+Understand the present & know the world around it; draw conclusions & knowledge representation, logic and reasoning\\
+Imagine the future, and work towards goals & ask ``what happens if I do this?'' & \textbf{heuristic search, planning}: this course\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The enemy in this course} \src{T 01:23} is \textbf{combinatorial explosion}: the number of possible choices grows exponentially, and so do time and space.
+
+\newpage
+\section{Lecture 1.2: A decade of machine learning}
+\begin{idea}
+Deep neural networks have had great success, and many people think that AI \emph{is} machine learning. But a network that labels a picture does not \emph{understand} it. Labelling is only the first step. The lecturer's question is: \textbf{``What next?''} \src{9--23}
+\end{idea}
+\textbf{Link to the previous lecture.} It looks at the neuro-fuzzy layer, the one that turns signals into symbols.
+
+\Needspace{7\baselineskip}
+\subsection{Why now?}
+\src{9} Three reasons: much more \textbf{data}, much more \textbf{computing power}, and better \textbf{training algorithms}.
+
+\Needspace{7\baselineskip}
+\subsection{Neural networks step by step}
+\src{10--14}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Neuron & A simple device that computes a function of its inputs, $y=f(x_1,\dots,x_n)$. Many together can do complex things\\
+Perceptron & A network with a \emph{single layer}. It separates two classes, but only if they are \textbf{linearly separable}: one straight line must be able to divide them\\
+Hidden layer & A multi-layer network can learn \emph{any} non-linear classifier (Rumelhart, Hinton and Williams, 1986)\\
+Backpropagation & Compare the output with the wanted output. Send the error back, and change the weights\\
+Deep network & Many hidden layers. Great success in computer vision from 2012. Hinton, LeCun and Bengio won the 2018 Turing Award\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{All that a network knows is in its weights.} The word ``horse'' at an output is only a label that \emph{we} gave it. To the network, it is class 1. \src{T 5:29}
+
+\Needspace{7\baselineskip}
+\subsection{Why one line is not enough \texorpdfstring{\added}{[Added]}}
+The picture on slide 10 has the shape of the XOR problem. Class 1 is $(0,1)$ and $(1,0)$. Class 0 is $(0,0)$ and $(1,1)$. Suppose a line $w_1x+w_2y=t$ separates them, with class 1 above $t$.
+\begin{enumerate}
+\item $(0,0)$ is in class 0, so $0<t$.
+\item $(1,0)$ and $(0,1)$ are in class 1, so $w_1>t$ and $w_2>t$. Add them: $w_1+w_2>2t$.
+\item $t>0$, so $2t>t$, and therefore $w_1+w_2>t$.
+\item But $(1,1)$ is in class 0, so $w_1+w_2<t$. This contradicts step 3. There is no such line. $\square$
+\end{enumerate}
+
+\Needspace{7\baselineskip}
+\subsection{The limits}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Animal-like abilities & \emph{Adnan Darwiche:} what machine learning does well, animals also do. Eagles see better than we do, and dogs react to speech. But we do not call that human intelligence \src{20}\\
+Performance is not competence & \emph{Rodney Brooks:} a program can label ``people playing Frisbee in the park''. It cannot say what shape a Frisbee has, or if you can eat one \src{21}\\
+Suitcase words & \emph{Marvin Minsky:} words with many meanings packed inside. ``Learning'' is one. Machine learning is \emph{brittle}: each new task needs new data and new design by people \src{22}\\
+We are the data & When you use the internet, companies study you, for example to place advertisements \src{19, T 14:17}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Success stories:} Face2Gene, which helps doctors to recognise rare diseases \src{17}; AlphaGo, which beat a world champion at Go in 2016 with \emph{reinforcement learning} \src{23}.
+\begin{warn}{Dates on slide 10}
+The slide says that McCulloch and Pitts invented the perceptron in 1943, and that Minsky and Papert showed its limits in 1958. Most sources tell it differently \added: \textbf{McCulloch and Pitts} described a model \emph{neuron} in \textbf{1943}; \textbf{Frank Rosenblatt} presented the \emph{perceptron} in \textbf{1958}; \textbf{Minsky and Papert} published the book \emph{Perceptrons} in \textbf{1969}. In a course question, expect the slide's version.
+\end{warn}
+
+\newpage
+\section{Lecture 1.3: Human cognitive architecture}
+\begin{idea}
+For humans, most of thinking is work with \textbf{symbols}: we represent the world, and we reason about it. These two abilities are the core of intelligence. \src{24--29}
+\end{idea}
+\textbf{Link to the previous lecture.} 1.2 ended with labels, which are symbols. Here we ask what to do with them.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Symbol & Something that stands for something else & 7, VII and ``seven'' are symbols for one number \src{27}\\
+Semiotics & The study of signs & All languages are semiotic systems \src{27}\\
+Biosemiotics & Complex behaviour from simple systems that use signs & For example, the pheromone trails of ants (4.5) \src{27}\\
+Declarative knowledge & Knowledge that you can write down & Sentences in some language \src{26}\\
+Procedural knowledge & Knowing \emph{how}, as in riding a bicycle & Implicit; not treated here \src{26, T 1:28}\\
+Reasoning & Getting new knowledge from old & Manipulating symbols \emph{in a meaningful manner} \src{28}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The meaning of a symbol is an agreement between people.} Nothing in the shape ``7'' means seven. \src{27}
+
+\textbf{Two questions about an agent} \src{26}: What does it \emph{know}? And what \emph{else} does it know, as a consequence?
+
+\textbf{Two kinds of conclusions} \src{T 1:28}. \emph{Deductive:} all men are mortal, Socrates is a man, so Socrates \emph{must} be mortal. \emph{Plausible:} there are clouds, so it will \emph{probably} rain.
+
+\Needspace{7\baselineskip}
+\subsection{Three words that people mix up}
+\src{25, 29}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{What it is about} & \textbf{Example}\\\midrule
+AI & symbolic knowledge representation and problem solving & planning, reasoning\\
+Machine learning & making sense of data; it is \emph{part} of AI & image classification, recommendations\\
+Automation & machines that do work & a cash machine or a train reservation system: no AI needed\\\bottomrule
+\end{tabularx}\end{center}
+The areas overlap. A self-driving car is automation that \emph{uses} AI.
+
+\newpage
+\section{Lecture 1.4: History and philosophy}
+\begin{idea}
+Can a machine think? Turing replaced this question by a \emph{test}: can it talk like a human? But clever tricks can fool a judge. The \textbf{Winograd schemas} test whether the machine understands what is going on. \src{30--45}
+\end{idea}
+\textbf{Link to the previous lecture.} If thinking is work with symbols, could a machine do it too?
+
+\Needspace{7\baselineskip}
+\subsection{Definitions of AI}
+\src{32--33}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYl@{}}\toprule
+Who & \textbf{The definition, in short} & \textbf{Focus}\\\midrule
+Herbert Simon & A program is intelligent if its behaviour would be called intelligent in a human & behaviour\\
+Barr and Feigenbaum & What kind of information processing system can ask questions about the universe and about life? & understanding\\
+Elaine Rich & Solving \emph{exponentially hard} problems in \emph{polynomial time}, by using knowledge about the domain & useful programs\\
+Charniak and McDermott & The study of mental faculties with computational models & understanding\\
+John Haugeland & The genuine article: \textbf{machines with minds}. ``We are, at root, computers ourselves'' & real minds\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{A remark on Rich's definition} \src{T 01:01}: there is a price. You get \emph{good} solutions, not always the \emph{optimal} ones. The TSP is the standard example.
+
+\textbf{What is a machine?} \src{34, T 05:12} Something that works by fixed rules, in a repeatable way. In this course it means a \emph{programmable computer}. A computer is a \emph{universal} machine: the program decides what it does.
+
+\Needspace{7\baselineskip}
+\subsection{Can machines think? Arguments against}
+\src{35}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Who & \textbf{Argument} & \textbf{Reply in the lecture}\\\midrule
+Hubert Dreyfus & Intelligence needs unconscious instincts, which formal rules cannot capture & It is not clear that this stops machines\\
+John Searle & \textbf{The Chinese room:} a person who knows no Chinese follows rules to answer Chinese questions. He does not understand. A computer is the same & How many rules would you need for this to be convincing? Such a room is not possible\\
+Roger Penrose & Something quantum mechanical happens in the brain, which today's physics cannot explain & --\\
+Others & Emotion, intuition, consciousness, ethics & --\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{The Turing test}
+\src{36} Alan Turing (1950) said that the question ``can machines think?'' is ``too meaningless''. He proposed the \textbf{imitation game}. A human judge types messages to someone who is hidden. If the judge often cannot tell that it is a machine, the machine counts as intelligent. The test looks only at \emph{behaviour}. It does not define intelligence.
+
+\textbf{A weak point} \src{T 14:19}: ask for the product of two 11-digit numbers. A correct answer in a second \emph{gives away} the machine.
+
+\textbf{Programs that talk}
+\begin{itemize}
+\item \textbf{ELIZA} \src{38}, Joseph Weizenbaum, MIT, 1966. It had simple rules that turned your sentence into a question. ``I'm feeling a bit tired.'' -- ``Why do you think you're feeling a bit tired?'' The version \emph{Doctor} played a psychotherapist. People told it their secrets. This disturbed Weizenbaum so much that he wrote a book about the \emph{limits} of computers.
+\item \textbf{The Loebner Prize} \src{37}: a yearly contest like the Turing test.
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Winograd schemas}
+\src{39--45} Hector Levesque: chatbots are impressive, but they are not intelligent. They use clever \emph{distraction} (``Tell me about your family''). His test is a multiple choice question about a \textbf{pronoun}. It needs knowledge of the world, and it is ``Google-proof''.
+
+\textbf{The parts} \src{41}: two noun phrases of the same kind; a pronoun that could mean either; and a \emph{special word}. If this word is exchanged, the answer changes.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}YlY@{}}\toprule
+\textbf{Sentence} & \textbf{Special word} & \textbf{The pronoun means}\\\midrule
+The councilmen refused the demonstrators a permit because \emph{they} \dots violence & feared / advocated & the councilmen / the demonstrators\\
+John took the bottle out of the backpack so that \emph{it} would be \dots & lighter / handy & the backpack / the bottle\\
+The trophy would not fit in the suitcase because \emph{it} was too \dots & small / big & the suitcase / the trophy\\
+The lawyer asked the witness a question, but \emph{he} was reluctant to \dots it & repeat / answer & the lawyer / the witness\\\bottomrule
+\end{tabularx}\end{center}
+The first one is by Terry Winograd himself (1972). Finding out what a pronoun means is called \textbf{anaphora resolution}.
+\begin{warn}{Small slip}
+Slide 35 writes \emph{Herbert} Dreyfus. His name is \textbf{Hubert} Dreyfus \added.
+\end{warn}
+
+\newpage
+\section{Lecture 1.5: Minds and machines}
+\begin{idea}
+The idea of a thinking machine is centuries old. Two lines meet: \textbf{philosophers} came to see thinking as calculation with symbols, and \textbf{inventors} built machines that calculate. Ada Lovelace saw that such a machine could work with more than numbers. \src{46--69}
+\end{idea}
+\textbf{Link to the previous lecture.} 1.4 asked if machines can think. This lecture shows where the question came from.
+
+\Needspace{7\baselineskip}
+\subsection{The philosophers: thinking becomes calculation}
+\src{47--52, 61}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}llY@{}}\toprule
+Who & \textbf{Lived} & \textbf{Idea}\\\midrule
+Galileo & 1564--1642 & Taste, smell and colour are in \emph{us}, not in the object. The universe is written in mathematics. \emph{Geometry can represent motion}\\
+Thomas Hobbes & 1588--1679 & \textbf{``The grandfather of AI''} (Haugeland). \emph{Thinking is the manipulation of symbols}; reasoning is computation, like adding and subtracting\\
+Ren\'e Descartes & 1596--1650 & \emph{Algebra can represent geometry}. Thoughts are symbols too. A symbol and what it stands for are \emph{different things}: mind and world\\
+Gottfried Leibniz & 1646--1716 & Disputes could be settled by calculation: ``Let us calculate!''\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The chain:} motion $\to$ geometry (Galileo), geometry $\to$ algebra (Descartes), thought $\to$ symbols (Hobbes, Descartes).
+
+\textbf{Two problems for Descartes} \src{51--52}
+\begin{itemize}
+\item \textbf{Mind--body problem:} the mind is symbols, and the body is matter. How can the thought ``raise my hand'' move a real hand?
+\item \textbf{The paradox of mechanical reason:} if reasoning is the manipulation of \emph{meaningful} symbols by \emph{rules}, who manipulates them? Rules are blind to meaning. Is there a little man, a \emph{homunculus}, in the head? \emph{It can be either mechanical or meaningful. How can it be both?}
+\end{itemize}
+\textbf{A modern answer} \added: a program follows only rules about the \emph{form} of the symbols. If the rules are well chosen, the results are also right for the \emph{meaning}. In logic this is called soundness (9.7). No little man is needed.
+
+\Needspace{18\baselineskip}
+\Needspace{7\baselineskip}
+\subsection{Artificial people and real mechanisms}
+\src{53--58}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Myths & Talos and Pandora (made by Hephaestus); Galatea, a statue made by Pygmalion and brought to life; the statues of Daedalus; the homunculus of Paracelsus; the Golem of Rabbi Judah Loew\\
+Clocks & 802: a clock with moving horsemen, a gift from Haroun-al-Rashid to Charlemagne. By about 1350: large town clocks with moving figures\\
+Zairja, Ars Magna & A machine of Arab astrologers that made ideas ``by mechanical means''. Ramon Lull (1232--1315) built a Christian version\\
+Vaucanson's duck & 1739. It seemed to eat and digest. The digestion was a trick\\
+The Turk & 1770, von Kempelen. A ``chess machine'' that beat Napoleon. A \emph{human player was hidden inside}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Calculating machines}
+\src{59--69}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}llYl@{}}\toprule
+\textbf{Year} & \textbf{Machine} & \textbf{What was new} & \textbf{By}\\\midrule
+1642 & Pascaline & adds and subtracts directly & Blaise Pascal\\
+1672--94 & Stepped Reckoner & also multiplies and divides, by repetition; uses the stepped drum (Leibniz wheel) & Leibniz\\
+1820 & Arithmometer & strong enough for daily office work & Thomas de Colmar\\
+1822 & Difference Engine & computes values of polynomials automatically & Charles Babbage\\
+1837 & \textbf{Analytical Engine} & first design of a \emph{general-purpose} computer: arithmetic unit, branches, loops, memory; Turing complete. Never finished & Babbage\\
+1940s & ENIAC & the first \emph{electronic} computer; 17\,468 vacuum tubes, 27 tons & --\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Punched cards} \src{65} came from the \textbf{Jacquard loom}, where they controlled the pattern in the cloth. Later they carried computer programs.
+
+\textbf{Ada Lovelace} (1815--1852) \src{67--68} wrote the first algorithm for a machine, so she is often called the \textbf{first programmer}. She also saw that the engine could work on \emph{anything} whose relations can be expressed by operations, such as musical notes. This is already the idea of symbolic AI.
+\begin{warn}{Slips in the transcript}
+\begin{itemize}
+\item \textbf{T 14:58} says 1802 for the clock. Slide 55 has the right year, \textbf{802}.
+\item \textbf{T 00:53} gives the formula as ``$v$ equals $u$ plus half at square''. The distance is $s=ut+\frac12at^2$ \added. The area of the triangle, $\frac12\cdot t\cdot at$, is the second part.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 1.6: Modern times}
+\begin{idea}
+AI got its name in \textbf{1956}. Newell and Simon gave it its working idea: a system that manipulates symbols has all that is needed for intelligence. And we must choose \emph{which} symbols: a representation at the right level for the problem. \src{70--86}
+\end{idea}
+\textbf{Link to the previous lecture.} The dream of 1.5 becomes a field of research.
+
+\Needspace{7\baselineskip}
+\subsection{The Dartmouth Conference, 1956}
+\src{72--75}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+John McCarthy & Chose the name \textbf{``artificial intelligence''}. Designed the language Lisp. Logic and common sense reasoning\\
+Marvin Minsky & Co-founded the MIT AI Lab. \emph{Frames}, the root of object-oriented programming. \emph{The Society of Mind}\\
+Nathaniel Rochester & IBM; designed the IBM 701. Supervised Arthur Samuel's checkers program, which could \emph{learn}\\
+Claude Shannon & Father of information theory\\\midrule
+Simon and Newell & \textbf{The show stealers}, invited ``almost as an afterthought''. With J.~C.~Shaw they already had a working program\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The conjecture of the conference} \src{72}: every feature of intelligence can be described so precisely that a machine can simulate it.
+
+\Needspace{7\baselineskip}
+\subsection{Newell and Simon}
+\src{74--78}
+\begin{itemize}
+\item \textbf{Logic Theorist (LT):} the first program made to imitate human problem solving. It proved theorems of \emph{Principia Mathematica}, and some proofs were shorter than the originals. It was written in the language IPL.
+\item \textbf{General Problem Solver (GPS):} heuristics in search, and \emph{means ends analysis} (Lecture 9.2).
+\item Their work defined the \emph{information processing view} of AI. Later, at CMU, came the SOAR architecture.
+\end{itemize}
+
+\Needspace{16\baselineskip}
+\Needspace{7\baselineskip}
+\subsection{The Physical Symbol System Hypothesis}
+\src{77--78} Learn these four definitions:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Symbol & a perceptible something that stands for something else & a letter, a road sign\\
+Symbol system & a collection (pattern) of symbols & a word, a list, a tune\\
+Physical symbol system & a symbol system that obeys laws of some kind & long division, an abacus, an algorithm\\
+\textbf{The hypothesis} & ``A physical symbol system has the \textbf{necessary and sufficient} means for general intelligent action'' & Newell and Simon\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{What the two words mean} \added. \emph{Sufficient:} such a system \emph{can} be intelligent, so a program is enough. \emph{Necessary:} everything intelligent \emph{is} such a system, and so are we.
+
+It is a \textbf{hypothesis}: it is assumed, and not proved. \src{T 09:45} This style of AI is called \emph{symbolic AI}, \emph{classical AI}, or \textbf{GOFAI}, ``good old-fashioned AI'' (Haugeland). A neural network is different: its knowledge is in weights, on a \emph{sub-symbolic} level.
+
+\Needspace{7\baselineskip}
+\subsection{Reality and representation}
+\src{79--86}
+\begin{enumerate}
+\item \textbf{What we see is not what is there.} Copernicus: the sun seems to move, but it is the earth that turns. This was the first wedge between \emph{thought} and \emph{reality}.
+\item \textbf{The world is made of particles.} A human has about $10^{27}$ atoms. The laws of physics explain them, but nobody could write down or use so many equations.
+\item \textbf{So we make our own world in our minds,} with chairs, trees and people in it. Only this world has meaning for us.
+\item \textbf{Every field has its own vocabulary,} its \textbf{ontology}. A biologist speaks of cells, and an economist of societies. The film \emph{Powers of Ten} shows this range of sizes.
+\end{enumerate}
+\textbf{The lesson for AI:} choose the representation that fits what you want to \emph{do} with it. \src{T 20:21}
+
+\newpage
+\section{Lecture 1.7: Problem solving}
+\begin{idea}
+A problem solver has a \textbf{goal} and a set of \textbf{actions}, and must decide which actions to take. You can use what you already \emph{know}, or you can work it out from \emph{first principles}. Search is the second way, and it is the subject of this course. \src{87--107}
+\end{idea}
+\textbf{Link to the previous lecture.} It turns the philosophy into a precise task, and leads into Week 2.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Problem solving & Choosing actions to reach a goal & An autonomous agent, in a world, with a goal and actions to choose from \src{94}\\
+First principles & Work it out by trying & Search, on a model: \emph{model based reasoning} \src{103}\\
+Knowledge based & Use what is known & \emph{Memory based reasoning}: ``never reinvent the wheel'' \src{103, T 05:29}\\
+Constraint graph & Things that must be chosen, and what must fit & Nodes with allowed values; edges with conditions \src{107}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{The simple world of this course}
+\src{101--102} The real world is hard: we see only a part of it, others act too, and our actions can fail. ``One must learn to walk before one can run.'' So we assume:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Assumption & \textbf{In reality} & \textbf{Where it is dropped \added}\\\midrule
+The world is static & other things happen & --\\
+It is completely known & we see only a part & model based diagnosis (11.3)\\
+Only one agent changes it & teammates and opponents & game playing (Week 7)\\
+Actions never fail & a basketball misses the basket & --\\
+The representation is given & finding it is hard work & TSP encodings (4.4), CSPs (Week 11)\\\bottomrule
+\end{tabularx}\end{center}
+This is why AI liked \textbf{chess}: the board and the moves are easy to describe. In football they are not. \src{T 03:29}
+
+\Needspace{7\baselineskip}
+\subsection{Search, knowledge and reasoning}
+\src{104--106}
+\begin{itemize}
+\item \textbf{Rubik's cube: search against knowledge.} Today children solve it in minutes with a \emph{known} method. Rubik himself had no method. He needed about a month to find one.
+\item \textbf{Sudoku: search against reasoning.} \emph{Search:} try digits. \emph{Reasoning:} ``5 is already in these two rows and in this column, so in this small square only one place is left for 5.'' People mix both: they first narrow down the choices, and then try.
+\item \textbf{Constraint processing} contains both, search \emph{and} reasoning (Weeks 11 and 12).
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{The problem to take home}
+\src{107} Give each region a colour from its list. Regions that touch must have different colours.
+\begin{center}
+\begin{tikzpicture}[n/.style={draw=ink,thick,circle,fill=soft,minimum size=.8cm},l/.style={font=\small}]
+\node[n] (a) at (0,-1.3){A};\node[n] (b) at (1.6,0){B};\node[n] (c) at (5,0){C};\node[n] (d) at (3.6,-1.5){D};\node[n] (e) at (6.4,-2.1){E};
+\draw[thick] (a)--(b)--(c)--(d)--(b);\draw[thick] (d)--(e);
+\node[l,left=2pt of a]{\{b, g\}};\node[l,above=1pt of b]{\{r, b, g\}};\node[l,above=1pt of c]{\{b, g\}};\node[l,below=1pt of d]{\{r, b, g\}};\node[l,right=2pt of e]{\{r, g\}};
+\end{tikzpicture}\end{center}
+An edge means ``not equal''. This is a \textbf{constraint graph}. Any planar map needs at most \textbf{four} colours. This theorem was proved with the help of a computer. \src{T 15:32}
+
+\textbf{Solution} \added. There are $2\cdot3\cdot2\cdot3\cdot2=72$ ways to choose. By trying all, \textbf{8} of them are correct. One is A = blue, B = red, C = blue, D = green, E = red. In Lecture 11.1 the same map comes back, with better methods.
+\Needspace{12\baselineskip}
+\begin{lstlisting}
+from itertools import product
+
+allowed = {"A": "bg", "B": "rbg", "C": "bg", "D": "rbg", "E": "rg"}
+touching = ["AB", "BC", "BD", "CD", "DE"]
+good = []
+for colours in product(*allowed.values()):      # generate ...
+    m = dict(zip(allowed, colours))
+    if all(m[x] != m[y] for x, y in touching):  # ... and test
+        good.append(m)
+print(len(good))        # 8
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Where everything is in the course}
+\src{2, 106}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}cYY@{}}\toprule
+Week & \textbf{Topic} & \textbf{Main idea}\\\midrule
+2 & state space, depth first, breadth first, DFID & try everything, in a fixed order\\
+3 & heuristic search, hill climbing & let an estimate guide you\\
+4 & simulated annealing, genetic algorithms, ants & use chance to escape local optima\\
+5, 6 & A*, and versions that need less space & find the \emph{optimal} path\\
+7 & games: minimax, alpha-beta, SSS* & an opponent plays too\\
+8, 9 & planning, goal trees, AO* & work from the goal\\
+10 & rules, Rete & knowledge as rules\\
+11, 12 & constraints & search and reasoning together\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 1: comparison tables}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{Symbolic (classical) AI} & \textbf{Neural networks}\\\midrule
+Knowledge is in & symbols and sentences & weights of connections\\
+Can you read it? & yes, it is explicit & no, it is sub-symbolic\\
+Good at & reasoning, planning, explaining & recognising images and speech\\
+Needs & a representation made by people & many labelled examples\\
+Weak at & signals and noise \added & knowledge about the world\\
+Animals can do it? & mostly not & yes\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{Turing test} & \textbf{Winograd schemas}\\\midrule
+Proposed by & Alan Turing, 1950 & Hector Levesque, named after Terry Winograd\\
+Form & free conversation & multiple choice, two answers\\
+Tests & behaving like a human & understanding what is going on\\
+Can tricks help? & yes, distraction & hardly: ``Google-proof''\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{First principles} & \textbf{Knowledge and experience}\\\midrule
+Method & search, logical deduction & case based reasoning, machine learning\\
+Works on a new problem? & yes & only if it is similar to an old one \added\\
+Speed & slow: combinatorial explosion & fast\\
+Example & Rubik in 1974 & a child with a known method\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 1: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Agent:} persistent, autonomous, proactive, goal directed. Has a model of the world. Sense -- deliberate -- act. Layers: signal, neuro-fuzzy, symbolic.
+
+\textbf{Intelligence:} remember the past, understand the present, imagine the future.
+
+\textbf{Symbol:} a perceptible something that stands for something else. Its meaning is an agreement.\\
+\textbf{Physical Symbol System Hypothesis} (Newell and Simon): necessary \emph{and} sufficient for general intelligent action.
+
+\textbf{Definitions of AI:} Simon -- behaviour; Rich -- hard problems in polynomial time with knowledge; Charniak and McDermott -- mental faculties; Haugeland -- machines with minds.
+
+\textbf{Against thinking machines:} Dreyfus -- instincts; Searle -- Chinese room; Penrose -- quantum physics.
+
+\textbf{Who did what}
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{\hskip .4cm}ll@{}}\toprule
+Hobbes & grandfather of AI & McCarthy & the name AI (1956), Lisp\\
+Descartes & thoughts are symbols; mind and body & Minsky & frames, suitcase words\\
+Leibniz & ``Let us calculate''; calculator & Newell, Simon & Logic Theorist, GPS\\
+Pascal & Pascaline (1642) & Turing & imitation game (1950)\\
+Babbage & Difference and Analytical Engine & Weizenbaum & ELIZA (1966)\\
+Ada Lovelace & first programmer; beyond numbers & Levesque & Winograd schema test\\
+Jacquard & punched cards & Hinton and others & deep networks (Award 2018)\\
+von Kempelen & the Turk (a fake) & Haugeland & GOFAI, \emph{The Very Idea}\\\bottomrule
+\end{tabular}\end{center}
+
+\textbf{Machine learning is part of AI.} Labelling is not understanding: performance is not competence (Brooks). Animal-like abilities (Darwiche).
+
+\textbf{Problem solving:} goal + actions + choice. First principles (search) or knowledge (memory).
+
+\textbf{Assumptions:} static world, completely known, one agent, actions never fail, representation given.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item saying that the Turing test \emph{defines} intelligence;
+\item saying that the hypothesis is \emph{proved};
+\item mixing up the Difference Engine (polynomials) and the Analytical Engine (general purpose);
+\item forgetting that Rich's definition gives up optimal solutions.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} Name the four properties of an intelligent agent. Which of them does a kitchen timer have?
+\item \textbf{(Easy)} Who said or did it? (a) Thinking is the manipulation of symbols. (b) Chose the name ``artificial intelligence''. (c) Wrote the first algorithm for a machine. (d) The Chinese room. (e) ELIZA.
+\item \textbf{(Easy)} What is a symbol? Give one example of a symbol, a symbol system and a physical symbol system.
+\item \textbf{(Medium)} Give the two readings, and the special word, for: ``The ball broke the table because it was made of \{steel / glass\}.'' Is it a Winograd schema? Check all parts.
+\item \textbf{(Medium)} Elaine Rich speaks of solving exponentially hard problems in polynomial time. How can that be possible? Use the TSP as an example.
+\item \textbf{(Medium)} Can a perceptron with one layer separate these classes? (a) Class 1: $(1,1)$; class 0: $(0,0),(0,1),(1,0)$. (b) Class 1: $(0,0),(1,1)$; class 0: $(0,1),(1,0)$.
+\item \textbf{(Medium)} Explain the difference between ``necessary'' and ``sufficient'' in the Physical Symbol System Hypothesis. What would you need to find to disprove each part?
+\item \textbf{(Exam)} In the map of 1.7, let E have only the colour g, and A only b. Find \emph{all} solutions by reasoning, without trying all cases.
+\item \textbf{(Exam)} For each game or task, say which assumptions of slide 102 are broken: (a) chess; (b) football; (c) Rubik's cube; (d) driving a car in a city.
+\item \textbf{(Exam)} True or false? Give a reason. (a) Machine learning and AI are the same. (b) The Turk was the first chess program. (c) A program that passes the Turing test must understand what it says. (d) The Analytical Engine could, in principle, compute whatever a modern computer can. (e) The meaning of a symbol lies in its shape.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+\textbf{1.} Persistent, autonomous, proactive, goal directed. A timer is \emph{persistent}, and it runs without help once it is set, so it is a little \emph{autonomous}. It is not proactive, since it never chooses a goal. It has no model of the world.
+
+\textbf{2.} (a) Thomas Hobbes. (b) John McCarthy. (c) Ada Lovelace. (d) John Searle. (e) Joseph Weizenbaum.
+
+\textbf{3.} A perceptible something that stands for something else. For example: the letter \emph{a}; the word \emph{apple}; the rules of long division, applied to digits.
+
+\textbf{4.} \emph{Steel:} ``it'' is the ball, which is hard enough to break the table. \emph{Glass:} ``it'' is the table, which breaks easily. \textbf{Yes:} there are two noun phrases of the same kind (objects), a pronoun that could mean either, a special word that changes the answer, and a question with two choices.
+
+\textbf{5.} It is not possible to find the \emph{optimal} solution of every such problem in polynomial time, as far as anyone knows. But with knowledge you can find a \emph{good} one. For the TSP, going always to the nearest city takes about $N^2$ steps instead of looking at $N!$ tours. The tour is usually not the shortest.
+
+\textbf{6.} (a) \textbf{Yes.} For example, $x+y>1.5$ is true only for $(1,1)$. (b) \textbf{No.} It is the XOR problem with the classes exchanged. A line that separated these would also separate the classes in 1.2, with the sides exchanged, and that is impossible.
+
+\textbf{7.} \emph{Sufficient:} a physical symbol system \emph{can} act intelligently. To disprove it, show some intelligent behaviour that no such system can ever produce. \emph{Necessary:} whatever acts intelligently \emph{is} a physical symbol system. To disprove it, find something intelligent that does \emph{not} work with symbols. Some people see neural networks as such an example.
+
+\textbf{8.} E = g, so D is not g: D is r or b. A = b, so B is not b: B is r or g.
+\begin{itemize}
+\item \textbf{D = r:} B is not r, so B = g. C is not g, so C = b. This is a solution: \textbf{A b, B g, C b, D r, E g}.
+\item \textbf{D = b:} C is not b, so C = g. B is not g, so B = r. This is a solution: \textbf{A b, B r, C g, D b, E g}.
+\end{itemize}
+There are exactly \textbf{two}. Reasoning needed only one real choice, the colour of D. (I checked this by code.)
+
+\textbf{9.} (a) \textbf{Chess:} only ``one agent''. The board is fully visible, and moves never fail. (b) \textbf{Football:} all five. (c) \textbf{Rubik's cube:} none. (d) \textbf{Driving:} all five. Other cars move, you cannot see everything, brakes can fail, and it is hard to represent the scene.
+
+\textbf{10.} (a) \textbf{False.} Machine learning is a part of AI.
+
+(b) \textbf{False.} A human player was hidden inside.
+
+(c) \textbf{False}, or at least disputed. The test looks only at behaviour. Searle's Chinese room gives right answers without understanding, and Levesque says that tricks can fool a judge.
+
+(d) \textbf{True.} Its design was Turing complete. It would only be much slower, and limited by its memory.
+
+(e) \textbf{False.} It is an agreement between people.
+
+\end{document}

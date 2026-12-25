@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>TSP crossover stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:400px;max-width:900px;margin:auto}.scroll.tall{max-height:380px;overflow:auto}
+.g{display:grid;gap:10px}.rw{display:flex;align-items:center;gap:4px}.rw>span{flex:0 0 74px;font-weight:700;font-size:14px}.rw i{font-style:normal;flex:1 1 0;max-width:46px;min-width:30px;height:40px;display:grid;place-items:center;border:2px solid var(--line);border-radius:4px;font-weight:700;font-size:16px;position:relative}
+.rw.ix i{height:24px;border-color:transparent;color:var(--mute);font-size:12px;font-weight:400}.rw i.on{background:var(--hot);color:var(--onhot);border-color:var(--hot)}.rw i.sub{background:var(--tint)}.rw i.ink{border-color:var(--ink)}.rw i.done{color:var(--mute);background:var(--bg)}.rw i.bad{border-color:var(--hot);color:var(--hot);border-style:dashed}.rw i.odd{background:var(--ink);color:var(--bg);border-color:var(--ink)}.rw i.even{background:var(--tint)}
+input.num{width:84px}#two{display:grid;gap:4px;font-size:16px}</style></head><body><main>
+<h1>TSP crossover stepper</h1>
+<div class="bar"><label>Operation<select id="op"></select></label>
+<label id="la">Subtour from place<input class="num" id="a" type="number"></label><label id="lb">to place<input class="num" id="b" type="number"></label>
+<label id="lc">Cut after place<input class="num" id="c" type="number"></label><label id="ls">Start city<select id="s"></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<section class="panel gap"><div class="scroll"><div id="rows" class="g"></div></div><p id="key" class="mute" style="margin-top:12px"></p></section>
+<section class="panel gap"><h2>Result</h2><div id="two"></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the parents</h2>
+<label>Parent 1, one letter or number for each city<input id="p1" spellcheck="false"></label><label>Parent 2, the same cities in another order<input id="p2" spellcheck="false"></label>
+<div class="bar" style="margin:0"><button id="apply">Use these parents</button><button id="rnd">Random parents</button><button id="lec">Lecture’s parents</button></div><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+const J=l=>l.join(' '),cp=l=>[...l];
+function parse(a,b){const f=t=>/[\s,]/.test(t.trim())?t.trim().split(/[\s,]+/):[...t.trim()],p=f(a),q=f(b);if(p.length<3||p.length>20)throw Error('Use 3 to 20 cities');if(new Set(p).size!=p.length)throw Error('Parent 1 has a city twice');if(q.length!=p.length||new Set(q).size!=q.length||q.some(x=>!p.includes(x)))throw Error('Parent 2 must have the same cities, each once');return [p,q]}
+const sorted=p=>cp(p).sort((x,y)=>/^\d+$/.test(x)&&/^\d+$/.test(y)?x-y:x<y?-1:1);
+const mk=(...e)=>{const m={};for(const [k,l] of e)for(const i of l)m[i]=(m[i]?m[i]+' ':'')+k;return m},rng=(a,b)=>Array.from({length:Math.max(0,b-a)},(_,i)=>a+i),valid=t=>new Set(t).size==t.length;
+function cycles(p,q){const n=p.length,c=Array(n).fill(0),L=[];for(let s=0;s<n;s++){if(c[s])continue;const o=[];let i=s;while(!c[i]){c[i]=L.length+1;o.push(i);i=p.indexOf(q[i])}L.push(o)}return {c,L}}
+function cx(p,q){const n=p.length,{c,L}=cycles(p,q),S=[],num=Array(n).fill(null),c1=Array(n).fill(null),c2=Array(n).fill(null),col=()=>mk(['odd',rng(0,n).filter(i=>num[i]&&num[i]%2)],['even',rng(0,n).filter(i=>num[i]&&num[i]%2==0)]);
+  const snap=(msg,on=[],kids)=>{const m=col();for(const i of on)m[i]='on';S.push({msg,rows:[{n:'Parent 1',c:cp(p),m},{n:'Cycle',c:cp(num),ix:1},{n:'Parent 2',c:cp(q),m}].concat(kids?[{n:'Child 1',c:cp(c1)},{n:'Child 2',c:cp(c2)}]:[])})};
+  snap('Find the cycles. Go down from a city in parent 1 to parent 2, find that city in parent 1, and go on until you are back.');
+  L.forEach((o,k)=>{for(const i of o)num[i]=k+1;snap(`Cycle ${k+1}: ${o.map(i=>p[i]).join(' to ')} to ${p[o[0]]}. `+(o.length>1?'These cities fill the same places in both parents.':'The same city is in this place in both parents.'),o)});
+  L.forEach((o,k)=>{const odd=k%2==0;for(const i of o){c1[i]=odd?p[i]:q[i];c2[i]=odd?q[i]:p[i]}snap(`Cycle ${k+1} is ${odd?'odd: child 1 copies it from parent 1, and child 2 from parent 2.':'even: child 1 copies it from parent 2, and child 2 from parent 1.'}`,o,1)});return {S,out:[['Child 1',c1],['Child 2',c2]]}}
+function twice(f,p,q,a,b){const S=[],out=[];[[p,q,1,2],[q,p,2,1]].forEach(([x,y,i,j])=>{out.push([`Child ${i}`,f(x,y,a,b,S,`Child ${i}`,`Parent ${i}`,`Parent ${j}`)])});return {S,out}}
+function pmx1(p,q,a,b,S,K,P,Q){const n=p.length,c=Array(n).fill(null),sub=rng(a,b);const snap=(msg,mp={},mq={},mc={})=>{const t=(m,l)=>{const r={...mk(['sub',l])};for(const k in m)r[k]=m[k];return r};S.push({msg,rows:[{n:P,c:cp(p),m:t(mp,sub)},{n:Q,c:cp(q),m:t(mq,sub)},{n:K,c:cp(c),m:t(mc,sub.filter(i=>c[i]))}]})};
+  sub.forEach(i=>c[i]=p[i]);snap(`${K}: copy the subtour ${J(p.slice(a,b))} from ${P}. The shaded places also give the partial map: ${sub.map(i=>`${q[i]} and ${p[i]}`).join(', ')}.`);
+  for(const i of sub){const x=q[i];if(p.slice(a,b).includes(x)){snap(`${x} is in the subtour of ${Q}, but it is already in ${K}. Nothing to do.`,{[p.indexOf(x)]:'on'},{[i]:'on'});continue}let j=i;const tr=[x],mp={},mq={[i]:'on'};while(j>=a&&j<b){tr.push(p[j]);mp[j]='on';j=q.indexOf(p[j]);mq[j]='on'}c[j]=x;snap(`Where does ${x} go? Its own place is taken. Follow the map: ${tr.join(' to ')}. ${tr[tr.length-1]} is in place ${j+1} of ${Q}, which is free, so ${x} goes there.`,mp,mq,{[j]:'on'})}
+  const r=rng(0,n).filter(i=>c[i]==null);r.forEach(i=>c[i]=q[i]);const m={};r.forEach(i=>m[i]='on');snap(r.length?`Copy the remaining cities ${J(r.map(i=>q[i]))} straight from ${Q}, each to the same place. ${K} is ready.`:`No cities remain. ${K} is ready.`,{},m,m);return c}
+function ox1(p,q,a,b,S,K,P,Q){const n=p.length,c=Array(n).fill(null),sub=rng(a,b),mid=p.slice(a,b),used=[];const snap=(msg,on,to)=>{const mq=mk(['done',rng(0,n).filter(i=>mid.includes(q[i])||used.includes(i))]);if(on!=null)mq[on]='on';const mc=mk(['sub',sub]);if(to!=null)mc[to]='on';S.push({msg,rows:[{n:P,c:cp(p),m:mk(['sub',sub])},{n:Q,c:cp(q),m:mq},{n:K,c:cp(c),m:mc}]})};
+  sub.forEach(i=>c[i]=p[i]);snap(`${K}: copy the subtour ${J(mid)} from ${P}. Cross these cities out in ${Q}.`);const free=rng(0,n).filter(i=>i<a||i>=b);let k=0;
+  q.forEach((x,i)=>{if(mid.includes(x))return;const t=free[k++];c[t]=x;snap(`The next city left in ${Q} is ${x}. It goes to the next free place, ${t+1}.`,i,t);used.push(i)});return c}
+function single(p,q,k){const n=p.length,c1=p.slice(0,k).concat(q.slice(k)),c2=q.slice(0,k).concat(p.slice(k)),dup=t=>t.map((x,i)=>i).filter(i=>t.indexOf(t[i])!=t.lastIndexOf(t[i])),S=[];const ps=[{n:'Parent 1',c:cp(p),m:mk(['sub',rng(0,k)])},{n:'Parent 2',c:cp(q),m:mk(['ink',rng(0,k)])}];
+  S.push({msg:`Cut both parents after place ${k}.`,rows:ps});const f=t=>{const d=[...new Set(dup(t).map(i=>t[i]))];return d.length?`${d.join(', ')} ${d.length>1?'appear':'appears'} twice, so it is not a valid tour.`:'Here it happens to be a valid tour.'};
+  S.push({msg:`Child 1 takes the first part of parent 1 and the second part of parent 2. ${f(c1)}`,rows:[...ps,{n:'Child 1',c:c1,m:mk(['bad',dup(c1)])}]});S.push({msg:`Child 2 takes the opposite parts. ${f(c2)}`,rows:[...ps,{n:'Child 2',c:c2,m:mk(['bad',dup(c2)])}]});return {S,out:[['Child 1',c1],['Child 2',c2]]}}
+function adj1(p,S,P){const ix=sorted(p),a=Array(p.length).fill(null);const snap=(msg,i,j,t)=>S.push({msg,rows:[{n:P,c:cp(p),m:i==null?{}:{[i]:'ink',[j]:'on'}},{n:'Index',c:ix,ix:1},{n:'Adjacency',c:cp(a),m:t==null?{}:{[t]:'on'}}]});snap(`${P}: write the cities in alphabetical order. That is the index.`);
+  ix.forEach((x,t)=>{const i=p.indexOf(x),j=(i+1)%p.length;a[t]=p[j];snap(`The tour goes from ${x} to ${p[j]}. So write ${p[j]} in the place with index ${x}.`,i,j,t)});return a}
+function alt(p,q,s){const ix=sorted(p),nx=t=>ix.map(x=>t[(t.indexOf(x)+1)%t.length]),A=[nx(p),nx(q)],t=[s],S=[];const snap=(msg,w,i)=>S.push({msg,rows:[{n:'Parent 1',c:A[0],m:w==0?{[i]:'on'}:{}},{n:'Index',c:ix,ix:1},{n:'Parent 2',c:A[1],m:w==1?{[i]:'on'}:{}},{n:'Child 1',c:ix.map((_,k)=>t[k]??null),m:{[t.length-1]:'ink'}}]});
+  snap(`Both parents are in adjacency representation. Start with ${s}.`);for(let k=0;t.length<ix.length;k++){const x=t[t.length-1],i=ix.indexOf(x);let y=A[k%2][i],m=`From ${x}, parent ${k%2+1} goes to ${y}.`;if(t.includes(y)){const z=ix.find(c=>!t.includes(c));m+=` But ${y} is in the tour already. Choose another city: ${z}. (The lecture chooses at random. This page takes the first free one, so that you can repeat it.)`;y=z}else m+=' Add it.';t.push(y);snap(m,k%2,i)}return {S,out:[['Child 1, as a path',t]]}}
+function ord1(p,S,P){const r=sorted(p),n=p.length,o=[],pad=l=>rng(0,n).map(i=>l[i]??null);S.push({msg:`${P}: number the cities in alphabetical order.`,rows:[{n:P,c:cp(p)},{n:'Ordinal',c:pad(o)},{n:'Number',c:pad(r.map((_,i)=>i+1)),ix:1},{n:'Left over',c:pad(r)}]});
+  p.forEach((x,i)=>{const k=r.indexOf(x);o.push(k+1);S.push({msg:`${x} is number ${k+1} among the cities left over. Write ${k+1}, and remove ${x}. The cities after it move up by one.`,rows:[{n:P,c:cp(p),m:{[i]:'on'}},{n:'Ordinal',c:pad(o),m:{[i]:'on'}},{n:'Number',c:pad(r.map((_,j)=>j+1)),ix:1},{n:'Left over',c:pad(r),m:{[k]:'on'}}]});r.splice(k,1)});return o}
+const ordn=p=>{const r=sorted(p);return p.map(x=>{const k=r.indexOf(x);r.splice(k,1);return k+1})};
+function dec1(o,cities,S,N){const r=sorted(cities),n=o.length,t=[],pad=l=>rng(0,n).map(i=>l[i]??null);o.forEach((k,i)=>{const x=r[k-1];t.push(x);S.push({msg:`${N}: the next number is ${k}. City number ${k} among those left over is ${x}. Write ${x}, and remove it.`,rows:[{n:'Ordinal',c:cp(o),m:{[i]:'on'}},{n:'Path',c:pad(t),m:{[i]:'on'}},{n:'Number',c:pad(r.map((_,j)=>j+1)),ix:1},{n:'Left over',c:pad(r),m:{[k-1]:'on'}}]});r.splice(k-1,1)});return t}
+function ordx(p,q,k){const a=ordn(p),b=ordn(q),n=p.length,x=a.slice(0,k).concat(b.slice(k)),y=b.slice(0,k).concat(a.slice(k)),S=[],lim=rng(0,n).map(i=>n-i);S.push({msg:'Write both parents in ordinal representation. The place in row “Largest” shows how many cities are left there, so it is the largest number allowed.',rows:[{n:'Parent 1',c:a},{n:'Parent 2',c:b},{n:'Largest',c:lim,ix:1}]});
+  S.push({msg:`Single point crossover after place ${k}. Every number stays in its own place, so it is still small enough. Both children are valid.`,rows:[{n:'Parent 1',c:a,m:mk(['sub',rng(0,k)])},{n:'Parent 2',c:b,m:mk(['ink',rng(0,k)])},{n:'Child 1',c:x,m:mk(['sub',rng(0,k)])},{n:'Child 2',c:y,m:mk(['ink',rng(0,k)])},{n:'Largest',c:lim,ix:1}]});const u=dec1(x,p,S,'Child 1'),v=dec1(y,p,S,'Child 2');return {S,out:[['Child 1',u],['Child 2',v]]}}
+function run(op,p,q,o){if(op=='cx')return cx(p,q);if(op=='pmx')return twice(pmx1,p,q,o.a,o.b);if(op=='ox')return twice(ox1,p,q,o.a,o.b);if(op=='one')return single(p,q,o.c);if(op=='alt')return alt(p,q,o.s);if(op=='ordx')return ordx(p,q,o.c);const S=[],f=op=='adj'?adj1:ord1;return {S,out:[['Parent 1',f(p,S,'Parent 1')],['Parent 2',f(q,S,'Parent 2')]]}}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const OPS=[['cx','Cycle crossover'],['pmx','Partially mapped crossover (PMX)'],['ox','Order crossover'],['one','Single point crossover on paths (fails)'],['ord','Path to ordinal representation'],['ordx','Single point crossover on ordinals'],['adj','Path to adjacency representation'],['alt','Alternating edges crossover']],LEC=['ODGLAHKMBJFCNIE','HGMFOADKICNELBJ'];
+const KEY={cx:'Dark: odd cycle. Tinted: even cycle. Brick: the cycle in this step.',pmx:'Tinted: the subtour. Brick: the cities on the map in this step.',ox:'Tinted: the subtour. Grey letters: crossed out or used. Brick: the city in this step.',one:'Tinted: from parent 1. Dark border: from parent 2. Dashed: a city that appears twice.',ord:'Brick: the city in this step.',ordx:'Tinted and dark borders show which parent the first part came from. Brick: the city in this step.',adj:'Dark border: from here. Brick: to here.',alt:'Brick: where the next city comes from. Dark border: the current city.'};
+let P=parse(...LEC),st={op:'cx',a:6,b:10,c:10,s:'F',i:0},R,timer=0;
+const cl=(v,lo,hi)=>Math.max(lo,Math.min(hi,Math.round(+v)||lo));
+function load(){const n=P[0].length;st.a=cl(st.a,1,n-1);st.b=cl(st.b,st.a,n);st.c=cl(st.c,1,n-1);if(!P[0].includes(st.s))st.s=sorted(P[0])[0];R=run(st.op,P[0],P[1],{a:st.a-1,b:st.b,c:st.c,s:st.s})}
+function show(){const s=R.S[st.i],L=R.S.length-1;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i+1} of ${L+1}`;$('rows').innerHTML=s.rows.map(r=>`<div class="rw${r.ix?' ix':''}"><span>${esc(r.n)}</span>${r.c.map((x,i)=>`<i class="${r.m?.[i]||''}">${x==null?'':esc(x)}</i>`).join('')}</div>`).join('');$('key').textContent=KEY[st.op];
+  const conv=st.op=='adj'||st.op=='ord';$('two').innerHTML=st.i==L?R.out.map(([n,t])=>`<div><b>${esc(n)}:</b> ${esc(J(t))}${conv?'':valid(t)?' <span class="mute">(valid tour)</span>':' <b style="color:var(--hot)">(not a valid tour)</b>'}</div>`).join(''):'<span class="mute">Shown at the last step.</span>';
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,R.S.length-1));show()}
+function redo(){halt();st.i=0;load();const w={la:['pmx','ox'],lb:['pmx','ox'],lc:['one','ordx'],ls:['alt']};for(const k in w)$(k).style.display=w[k].includes(st.op)?'':'none';$('op').value=st.op;for(const k of 'abc'){$(k).value=st[k];$(k).min=1;$(k).max=P[0].length}$('s').innerHTML=sorted(P[0]).map(c=>`<option>${esc(c)}</option>`).join('');$('s').value=st.s;const j=P[0].some(x=>x.length>1)?' ':'';$('p1').value=P[0].join(j);$('p2').value=P[1].join(j);show()}
+$('op').innerHTML=OPS.map(([k,n])=>`<option value="${k}">${n}</option>`).join('');$('op').onchange=e=>{st.op=e.target.value;redo()};for(const k of ['a','b','c','s'])$(k).onchange=e=>{st[k]=k=='s'?e.target.value:+e.target.value;redo()};
+$('apply').onclick=()=>{try{P=parse($('p1').value,$('p2').value);$('err').textContent='';redo()}catch(e){$('err').textContent=e.message}};
+$('rnd').onclick=()=>{const f=()=>{const l=[...'ABCDEFGHI'];for(let i=8;i;i--){const j=Math.random()*(i+1)|0;[l[i],l[j]]=[l[j],l[i]]}return l};P=[f(),f()];Object.assign(st,{a:4,b:6,c:5});$('err').textContent='';redo()};$('lec').onclick=()=>{P=parse(...LEC);Object.assign(st,{a:6,b:10,c:10,s:'F'});$('err').textContent='';redo()};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1800);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(\w+)-(\d+)$/);if(hm&&KEY[hm[1]])st.op=hm[1];redo();go(hm?+hm[2]:0);
+}
+</script></body></html>

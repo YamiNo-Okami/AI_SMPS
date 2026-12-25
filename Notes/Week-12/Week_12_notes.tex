@@ -1,0 +1,517 @@
+% AI: Search Methods for Problem Solving -- Week 12 notes
+% Compile with: pdflatex Week_12_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 12}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 12: Lookahead Search and Closing Discussion\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+Week 12 has two transcripts. They call themselves ``Lecture 04'' and ``Lecture 05'', so I number them 12.4 and 12.5. \textbf{There is no material for 12.1 to 12.3 in the files.} The constraint lectures that come before 12.4 are all in the Week 11 folder, so nothing seems to be lost.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+12.4 Lookahead search & Lookahead Search & Slides 73--94 of \textit{Week 11.pdf}\\
+12.5 Closing discussion & Closing Discussion & Pages H1--H5 of \textit{Week 12.pdf} (handwritten)\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{74} is slide 74 of \textit{Week 11.pdf}. \src{H1} is page 1 of the handwritten \textit{Week 12.pdf}; its pages 6--10 are blank. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{If time is short,} study Lecture 12.4 and skim 12.5. The closing discussion is mostly a conversation, but the three kinds of reasoning in it are worth learning.
+
+\newpage
+\section{Lecture 12.4: Lookahead search}
+\begin{idea}
+Backtracking discovers a problem only when it reaches the variable with no values left. \textbf{Lookahead} checks, \emph{before} accepting a value, what it does to the variables still to come. If some future domain becomes empty, the value is rejected at once. More reasoning at each step means less search. \src{68, 74--92}
+\end{idea}
+\textbf{Link to Week 11.} There, AC-1 and AC-3 pruned domains \emph{before} the search. Here the pruning happens \emph{during} it. \src{T 00:16}
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Future variable & Not assigned yet & Any $x_k$ with $k>i$ when we are choosing $x_i$ \src{75}\\
+Forward checking & Delete what my choice rules out & Delete each $b\in D'_k$ that is not consistent with $a_i$ and $\mathcal A$ \src{75}\\
+Undo & Put the deleted values back & Restore the future domains when a value is given up \src{74--75}\\
+Dead end & Nothing left to try & A variable for which no value works\\
+Chronological backtracking & Go back one step & Try another value for the \emph{previous} variable \src{93}\\
+Culprit & The real cause & The variable responsible for the dead end \src{93}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{32\baselineskip}
+\subsection{Algorithm ForwardChecking}
+\begin{algorithmic}[1]
+\Function{ForwardChecking}{$X,D,C$}
+\State $\mathcal A\gets[\,]$
+\State \textbf{for} $k\gets1$ to $N$ \textbf{do} $D'_k\gets D_k$ \Comment{copy \emph{all} the domains}
+\State $i\gets1$
+\While{$1\le i\le N$}
+\State $a_i\gets$ \Call{SelectValue-FC}{$D'_i,\mathcal A,C$}
+\If{$a_i=$ null}
+\State undo the lookahead pruning done while choosing $a_{i-1}$
+\State $i\gets i-1$; \quad $\mathcal A\gets$ tail $\mathcal A$ \Comment{look for a new value}
+\Else
+\State $\mathcal A\gets a_i:\mathcal A$; \quad $i\gets i+1$
+\EndIf
+\EndWhile
+\State \Return \Call{Reverse}{$\mathcal A$}
+\EndFunction
+\Statex
+\Function{SelectValue-FC}{$D'_i,\mathcal A,C$}
+\While{$D'_i$ is not empty}
+\State $a_i\gets$ head $D'_i$; \quad $D'_i\gets$ tail $D'_i$
+\For{$k\gets i+1$ to $N$}
+\For{each $b$ in $D'_k$}
+\State \textbf{if} not \Call{Consistent}{$b:a_i:\mathcal A$} \textbf{then} delete $b$ from $D'_k$
+\EndFor
+\EndFor
+\If{no $D'_k$ is empty} \Return $a_i$
+\Else{} undo the deletes just made in every $D'_k$, $k>i$
+\EndIf
+\EndWhile
+\State \Return null
+\EndFunction
+\end{algorithmic}
+\src{74--75}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Compared with & \textbf{Backtracking} & \textbf{Forward checking}\\\midrule
+Checks $a_i$ against & the \emph{past} variables & the \emph{future} variables\\
+Copies & one domain at a time & all domains at the start\\
+Accepts $a_i$ if & it agrees with the past & no future domain becomes empty\\
+On going back & removes $a_{i-1}$ & also undoes what $a_{i-1}$ deleted\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why is $a_i$ not checked against the past?} \added{} It does not need to be. When each earlier value was chosen, everything inconsistent with it was deleted from $D'_i$. So whatever is left in $D'_i$ already agrees with the past.
+
+\Needspace{7\baselineskip}
+\subsection{The slides' question: how do you undo two or more steps?}
+\src{74, 75, T 01:03, T 04:35} ``How do you undo if FC backtracks 2 steps or more? Does this work?''
+
+\textbf{Solution} \added. \textbf{As printed, it does not work.} I ran the pseudocode literally on the lecture's own map, and it reports \emph{no solution}, although there are 15. Here is what goes wrong.
+\begin{enumerate}
+\item G=w, D=g, B=b are chosen. Now $D'_F=\{r\}$, because G=w deleted w.
+\item \fn{SelectValue-FC} takes r \emph{out} of $D'_F$ to try it. It fails, so it returns null, and $D'_F$ is now \textbf{empty}.
+\item Line 8 undoes only the \emph{pruning} caused by B=b. The r was not pruned, it was \emph{tried}, so nobody puts it back.
+\item With the next value, B=g, the domain of F is still empty. So B=g is rejected, wrongly. The same mistake repeats all the way up.
+\end{enumerate}
+\textbf{The repair.} Two things must be put back when we leave $x_i$:
+\begin{itemize}
+\item the values that $a_{i-1}$ deleted from future domains; and
+\item the values of $x_i$ that we \textbf{tried and removed}.
+\end{itemize}
+Each deletion must also be remembered \emph{with the level that caused it}. Then going back two steps is just undoing one level twice. There are two common ways to do it:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYl@{}}\toprule
+Method & \textbf{How} & \textbf{Space}\\\midrule
+Copy per level & Each level keeps its own copy of all the domains; going back throws the copy away & $O(N^2k)$\\
+Trail & A list of (variable, value) for each level; put back that level's entries & $O(Nk)$\\\bottomrule
+\end{tabularx}\end{center}
+With the repair, the same code finds the right solution. In the exam, write the slide's pseudocode, and mention this point if you are asked about undoing.
+\begin{warn}{The transcript and the slide differ on one point}
+\textbf{T 04:35} says that if some domain becomes empty, \fn{SelectValue-FC} returns null. On \textbf{slide 75} it first undoes the deletions and then tries the \textbf{next value} of $x_i$. It returns null only when no values are left. The slide is right.
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{Trace on the seven-region map}
+The same map as in Week 11, in the order G, D, B, F, E, A, C. \src{77--87}
+\begin{center}\small
+\begin{tabular}{@{}llllllll@{}}\toprule
+\textbf{Region} & G & D & B & F & E & A & C\\\midrule
+\textbf{Colours, in order} & w r b & g b m & b g & r w & g r w & r b & r b\\
+\textbf{Touches} & E F & F C & E A C & G D C & G B A & E B C & D B F A\\\bottomrule
+\end{tabular}\end{center}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Try} & \textbf{Deleted from the future} & \textbf{Result}\\\midrule
+1 & G=w & F: w; E: w & assign\\
+2 & D=g & nothing & assign\\
+3 & B=b & A: b; C: b & assign\\
+4 & F=r & C: r & \textbf{C is empty}: undo, reject F=r\\
+5 & -- & -- & F has no values left: back to B\\
+6 & B=g & E: g & assign\\
+7 & F=r & C: r & assign\\
+8 & E=r & A: r & assign\\
+9 & A=b & C: b & \textbf{C is empty}: undo, reject A=b\\
+10 & -- & -- & A has no values left: back to E; then E has no values left: back to F; then F has no values left: back to B; then B has no values left: back to D\\
+\bottomrule\end{tabularx}\end{center}
+\textbf{Two moments to notice}
+\begin{itemize}
+\item \textbf{After B=b, forward checking does not see the trouble.} A has only r left, and so does C, but A and C touch. Also F has only r, and F touches C. It carries on, because it checks only the current variable against the future ones, never \emph{two future variables} against each other. \src{82}
+\item \textbf{After E=r, the same again.} A has only b and C has only b. It ``plods on'' and discovers this only when it tries A=b. \src{86--87}
+\end{itemize}
+After this, D=b and D=m fail in the same way, G goes to r, and the solution is \textbf{G=r, D=g, B=g, F=w, E=w, A=r, C=b}, as in Week 11.
+
+\Needspace{7\baselineskip}
+\subsection{Doing more: four levels of lookahead}
+\src{88, T 18:35} From least work to most. The exact rules in the second column are \added; the lecture gives only the idea.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Method & \textbf{After choosing $a_i$, delete a future value if\dots} & \textbf{In the lecture's words}\\\midrule
+Forward checking & it is inconsistent with $a_i$ & the least work\\
+Partial lookahead & also, it has no partner in some \emph{later} future variable & looks further, but only forwards\\
+Full lookahead & also, it has no partner in \emph{any} other future variable (one pass) & looks in both directions\\
+Arc consistency lookahead & also, repeat until nothing changes & full arc consistency among the future variables\\\bottomrule
+\end{tabularx}\end{center}
+
+\textbf{Arc consistency lookahead on the map} \src{89--92}. It only has to \emph{consider} G=w:
+\begin{center}\small\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Deleted} & \textbf{From} & \textbf{Because}\\\midrule
+w & F & F touches G, and G=w\\
+w & E & E touches G, and G=w\\
+r & C & no partner left in F\\
+b & D & no partner left in C\\
+b & B & no partner left in C\\
+b & A & no partner left in C\\
+g & E & no partner left in B\\
+r & E & no partner left in A\\
+\bottomrule\end{tabular}\end{center}
+E has no values left, so \textbf{G=w is rejected before it is ever assigned}. Backtracking needed 31 nodes to find this out. \src{92} \added{} It then takes G=r, rejects B=b in the same way, and after that goes straight to the solution without another dead end.
+
+\Needspace{7\baselineskip}
+\subsection{How much search does it save? \texorpdfstring{\added}{[Added]}}
+Values \emph{tried}, with values \emph{assigned} in brackets, until the first solution:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}\toprule
+ & \textbf{Seven-region map} & \textbf{4-queens} & \textbf{6-queens} & \textbf{8-queens}\\\midrule
+Backtracking & 95 (44) & 26 (8) & 171 (31) & 876 (113)\\
+Forward checking & 33 (25) & 8 (6) & 27 (19) & 88 (53)\\
+Partial lookahead & 20 (14) & 6 (5) & 18 (11) & 46 (29)\\
+Full lookahead & 12 (8) & 5 (4) & 14 (8) & 29 (15)\\
+AC lookahead & 9 (7) & 5 (4) & 11 (7) & 20 (10)\\
+\bottomrule\end{tabular}
+\end{center}
+All five always find the same first solution, because lookahead removes only values that cannot work. The saving is real, but every value now costs more checking. On easy problems, plain forward checking may be the fastest in practice. This is the \textbf{trade-off} the lecturer stresses: \emph{the more the reasoning, the less the search}. \src{94, T 25:31}
+
+\Needspace{7\baselineskip}
+\subsection{Looking back}
+\src{93, T 23:42} Plain backtracking goes to the \emph{previous} variable, even when that variable has nothing to do with the failure. Week 11 showed an example: with G=w, it tried all three values of D, although D was not the cause. \textbf{Lookback} (jumpback) methods find the \textbf{culprit} and jump straight to it. They use
+\begin{itemize}
+\item the \emph{graph}: which earlier variables are connected to the dead end; or
+\item the \emph{values}: which earlier choices actually ruled out its values.
+\end{itemize}
+They can also store \textbf{nogoods}, combinations that have failed, so as never to try them again. The details are outside this course.
+
+\Needspace{7\baselineskip}
+\subsection{The Holy Grail}
+\src{94, T 25:31} Eugene Freuder, one of the founders of constraint processing, called this ``the Holy Grail of computer science'' in 1997: the user states the problem, and the computer solves it. Constraint programming comes close, because search and reasoning work together in one framework.
+
+\Needspace{31\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+Each call makes its own copy of the domains, so undoing is automatic.
+\begin{lstlisting}
+def forward_checking(order, domains, allowed, tried):
+    def extend(i, assignment, D):
+        if i == len(order):
+            return assignment
+        x = order[i]
+        for a in D[x]:
+            tried.append((x, a))
+            # keep only the future values that agree with x = a
+            pruned = {y: [b for b in D[y] if allowed(x, a, y, b)]
+                      for y in order[i + 1:]}
+            if all(pruned.values()):              # no future domain is empty
+                result = extend(i + 1, {**assignment, x: a}, pruned)
+                if result:
+                    return result
+        return None                               # dead end: D is unchanged
+    return extend(0, {}, domains)
+
+domains = {"G": "wrb", "D": "gbm", "B": "bg", "F": "rw",
+           "E": "grw", "A": "rb", "C": "rb"}
+touching = {frozenset(p) for p in
+            ["GE", "GF", "DF", "DC", "BE", "BA", "BC", "FC", "EA", "AC"]}
+def allowed(x, a, y, b):
+    return a != b or frozenset((x, y)) not in touching
+
+tried = []
+print(forward_checking("GDBFEAC", domains, allowed, tried), len(tried))
+# {'G': 'r', 'D': 'g', 'B': 'g', 'F': 'w', 'E': 'w', 'A': 'r', 'C': 'b'} 33
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Letting forward checking compare two future variables. It never does. That is what the stronger methods add.
+\item Forgetting to undo. When a value is given up, everything it deleted must return.
+\item Pruning \emph{past} variables. Lookahead only touches variables after $x_i$.
+\item Saying that lookahead changes the answer. It changes only the amount of search.
+\end{itemize}
+\begin{warn}{Slip in the transcript}
+\textbf{T 15:10} says ``consider the second value for G''. It is the second value of \textbf{B}, namely g. \src{83--84}
+\end{warn}
+\textbf{Try it yourself.} The Week 12 app, \texttt{lookahead\_stepper.html}, runs Backtracking and all four lookahead methods on this map, on $N$-queens, or on your own problem.
+
+\newpage
+\section{Lecture 12.5: Closing discussion}
+\begin{idea}
+There are two ways to solve problems. For a \textbf{new} problem, search from \textbf{first principles}. For a \textbf{familiar} one, use \textbf{knowledge}: remembered cases, rules or a trained network. An intelligent agent needs both. The lecture then compares three kinds of reasoning: deduction, abduction and induction. \src{H1--H5}
+\end{idea}
+\textbf{Link to the rest of the course.} This session looks back and places search in the wider field of AI. It is a conversation with students, so not everything in it is exam material.
+
+\Needspace{7\baselineskip}
+\subsection{Two ways to solve problems}
+An agent \textbf{senses}, \textbf{deliberates} (with its goals in mind) and \textbf{acts}. This course is about the middle step. \src{H1, T 02:52}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{First principles} & \textbf{Knowledge based}\\\midrule
+Used for & new problems & problems like ones seen before\\
+Method & search: trial and error & recall and reuse\\
+Forms & generate and test, with or without heuristics & \emph{memory based:} case based reasoning; \emph{rule based:} rules, decision trees; neural networks\\
+Example & the first people to solve Rubik's cube & people today, who are taught a method\\
+Cost & slow: combinatorial explosion & fast to use, slow to learn\\
+Weakness & may not finish & the new case may be different\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Case based reasoning:} store each problem with its solution. For a new problem, find the most similar one and reuse its solution. The assumption is that \emph{similar problems have similar solutions}. \src{H1}
+
+\textbf{The two are linked} \src{T 02:52, T 30:00}. Training a neural network is itself a search: gradient descent (hill climbing, Week 3) in the space of weights. The search is done once, in advance; afterwards, using the network is quick.
+
+\Needspace{7\baselineskip}
+\subsection{Three kinds of reasoning}
+\src{H5, T 61:18}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}llYY@{}}\toprule
+Kind & \textbf{Pattern} & \textbf{Example} & \textbf{Sound?}\\\midrule
+Deduction & $P,\ P\supset Q\ \vdash\ Q$ & Jaundice causes yellow eyes. This person has jaundice. So the eyes will be yellow & \textbf{Yes}\\
+Abduction & $Q,\ P\supset Q\ \vdash\ P$ & The eyes are yellow. So it may be jaundice & \textbf{No}, only likely\\
+Induction & many pairs $P_i,Q_i\ \vdash\ P\supset Q$ & Many people with jaundice had yellow eyes. So jaundice causes yellow eyes & \textbf{No}, one counterexample breaks it\\\bottomrule
+\end{tabularx}\end{center}
+\begin{itemize}
+\item \textbf{Deduction} goes from cause to effect. It is this course's kind of reasoning.
+\item \textbf{Abduction} goes from effect back to cause, as doctors do. Several causes may give the same effect, so they order more tests. Probabilities (Bayesian belief networks) help to choose between causes.
+\item \textbf{Induction} is what machine learning does. It assumes that the future is like the past. If you have seen only white swans, a black swan proves you wrong. \src{T 59:43}
+\end{itemize}
+The lecturer mentions Erik Larson's book \textit{The Myth of Artificial Intelligence}, which argues that people use abduction all the time, while AI work mostly concentrates on induction. \src{H4, T 61:18}
+
+\Needspace{7\baselineskip}
+\subsection{The three caps puzzle}
+\src{H2, T 18:26} Three people, A, B and C, each wear a black or white cap. All of them know that \textbf{at least one cap is black}. Each sees the other two caps but not their own. A is asked ``Do you know your colour?'' and says \textbf{no}. B, who heard this, also says \textbf{no}. You are C, and you see two black caps. What do you know? The lecture leaves the answer open.
+
+\textbf{Solution} \added. \textbf{Your cap is black.}
+\begin{enumerate}
+\item A said no. If B and C were both white, A would know that A's cap is the black one. So \textbf{at least one of B and C is black}, and now everyone knows it.
+\item Suppose C's cap were \emph{white}. B sees this, and has heard A. By step 1, B would then know that B's own cap is black, and would say yes.
+\item But B said no. So C's cap is not white. It is \textbf{black}.
+\end{enumerate}
+You do not even need to see the other caps; the two answers are enough. In the discussion a student suggests white, and the lecturer says that the argument is not complete. This kind of reasoning, about what others know, belongs to \textbf{epistemic logic}, which is not in this course.
+
+\Needspace{7\baselineskip}
+\subsection{The boiler puzzle}
+\src{H4, T 59:43} A ship takes in sea water, boils it, and passes the steam through a superheater. The ship sails from the Arctic to the tropics, so the water coming in is \emph{warmer}. The heaters stay the same. Does the steam come out hotter or cooler?
+
+\textbf{The lecturer's answer: cooler.} Warmer water boils sooner, so more steam is made per second. It moves faster, spends \emph{less time} in the superheater, and so gains less extra heat. We found this without any numbers. That is \textbf{qualitative reasoning}: working only with ``more'', ``less'' and ``the same''.
+
+\Needspace{7\baselineskip}
+\subsection{What remains hard}
+\src{T 30:00}
+\begin{itemize}
+\item \textbf{Planning} is hard even in simple domains such as the blocks world. Real planning adds actions that take time, conditions on the whole path (``close the fridge after opening it''), and goals that may be partly given up.
+\item \textbf{Logic:} some proofs are extremely long, so finding them is harder still.
+\item \textbf{Learning} works best where the future is like the past. Small changes to an image can fool a network. In contract bridge, almost every deal is new.
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Mixing up abduction and induction. Abduction uses a \emph{known} rule to guess a cause. Induction \emph{finds the rule} from examples.
+\item Calling abduction useless because it is not sound. It gives likely explanations, which are then tested.
+\item Reading ``B sees A's black cap, so B cannot know'' in the puzzle. What matters is that B \emph{heard A's answer}.
+\end{itemize}
+
+\newpage
+\section{Week 12: comparing the algorithms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l>{\raggedright\arraybackslash}p{3.1cm}YYc@{}}\toprule
+Algorithm & \textbf{Checks a value against} & \textbf{Notices a dead end} & \textbf{Work per value} & \textbf{Map: tried}\\\midrule
+Backtracking & the past & when a variable has no value left & least & 95\\
+Forward checking & each future variable & when a future domain becomes empty & more & 33\\
+Partial lookahead & and future variables against later ones & earlier & more & 20\\
+Full lookahead & and all pairs of future variables, once & earlier still & more & 12\\
+AC lookahead & and all pairs, until nothing changes & earliest of these & most & 9\\\bottomrule
+\end{tabularx}\end{center}
+All are complete, find the same first solution, and still take exponential time in the worst case. \added
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{When is the reasoning done?} & \textbf{Name} & \textbf{Examples}\\\midrule
+Before the search & consistency enforcement & AC-1, AC-3\\
+During, looking at the future & lookahead & forward checking and the others above\\
+During, after a dead end & lookback & jumping back to the culprit; nogoods\\\bottomrule
+\end{tabular}\end{center}
+
+\newpage
+\section{Week 12: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Idea.} Before accepting $x_i=a_i$, delete the future values that it rules out. If a future domain is empty, reject $a_i$ now.
+
+\textbf{ForwardChecking.} Copy \emph{all} domains. \fn{SelectValue-FC}: take the head of $D'_i$; for each $k>i$ delete every $b\in D'_k$ that is not consistent with $a_i$; if no $D'_k$ is empty, return $a_i$; otherwise undo, and try the next value. Return null when none are left. On null: undo the pruning by $a_{i-1}$, and go back.
+
+\textbf{Undo.} Keep the deletions of each level apart: a copy per level, or a trail. Also give back the values \emph{tried} at $x_i$.
+
+\textbf{What FC misses.} Two future variables that conflict with \emph{each other}. On the map, after G=w, D=g, B=b: A=\{r\}, C=\{r\} and F=\{r\}, but it carries on to F.
+
+\textbf{Order of strength.} Forward checking $<$ partial lookahead $<$ full lookahead $<$ arc consistency lookahead. More reasoning, less search. On the map, AC lookahead rejects G=w at once: C loses r; A, B, D lose b; E loses g and r and is empty.
+
+\textbf{Lookback.} Chronological backtracking goes to the previous variable. Jumpback goes to the \emph{culprit}, found from the graph or from the conflicting values. Store nogoods.
+
+\textbf{Holy Grail} (Freuder, 1997): the user states the problem, the computer solves it.
+
+\textbf{Problem solving.} First principles (search) for new problems. Knowledge (cases, rules, networks) for familiar ones.
+
+\textbf{Reasoning}
+\begin{itemize}
+\item Deduction: $P,\ P\supset Q\vdash Q$. Sound.
+\item Abduction: $Q,\ P\supset Q\vdash P$. Not sound. Effect to cause; diagnosis.
+\item Induction: examples $\vdash P\supset Q$. Not sound. Machine learning.
+\end{itemize}
+\textbf{Puzzles.} Three caps: C's cap is black. Boiler: warmer water in, cooler steam out.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item letting forward checking compare two future variables;
+\item forgetting to restore the domains when going back;
+\item swapping abduction and induction.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} Name the kind of reasoning: (a) ``The road is wet, and rain makes roads wet, so it probably rained.'' (b) ``Every crow I have seen is black, so crows are black.'' (c) ``All squares are rectangles; this is a square, so it is a rectangle.''
+\item \textbf{(Easy)} In forward checking, why is a new value $a_i$ not compared with the values already assigned?
+\item \textbf{(Easy)} Why does ForwardChecking copy all the domains at the start, when Backtracking copies them one at a time?
+\item \textbf{(Medium)} Run forward checking on 4-queens: one queen in each row, columns a--d tried in order. Show the deletions and dead ends until the first solution.
+\item \textbf{(Medium)} After G=w, D=g, B=b on the seven-region map, the domains are F=\{r\}, E=\{g, r\}, A=\{r\} and C=\{r\}. (a) What does forward checking do next? (b) What would arc consistency lookahead have done with B=b?
+\item \textbf{(Medium)} Change the puzzle: A says no, and then B says \emph{yes}. What colour is C's cap?
+\item \textbf{(Medium)} Three regions X, Y and Z all touch, and each has the colours 1 and 2. How many values does each method try before reporting failure: Backtracking, forward checking and arc consistency lookahead?
+\item \textbf{(Exam)} Variables in order: P \{r, g, b\}, Q \{r, g\}, R \{r, g, b\}, S \{r, g\}, T \{r, g, b\}. These pairs must differ: PQ, PR, PS, QS, RS, ST. (a) Run forward checking until the first solution. (b) What does arc consistency lookahead do with P=r? (c) Is the network arc consistent before the search starts? What does this tell you?
+\item \textbf{(Exam)} A student implements forward checking with \emph{one} set of domain copies. On backtracking, only the values pruned by $a_{i-1}$ are restored. Explain with an example how this can miss a solution, and give a repair.
+\item \textbf{(Exam)} True or false? Give a reason. (a) If forward checking empties a future domain, the current value cannot be part of a solution with the present assignment. (b) Arc consistency lookahead never has to backtrack. (c) Forward checking never tries more values than Backtracking, for the same order. (d) Lookahead makes the worst case polynomial. (e) Neural networks need no search.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and counts by running code.
+
+\textbf{1.} (a) \textbf{Abduction}: from effect to a likely cause. (b) \textbf{Induction}: from examples to a rule. (c) \textbf{Deduction}: the conclusion must be true.
+
+\textbf{2.} Every earlier choice already deleted the values of $x_i$ that conflict with it. Whatever is left in $D'_i$ agrees with all of them.
+
+\textbf{3.} Choosing $x_1$ already deletes values from the domains of \emph{all} later variables, so working copies of all of them must exist from the start. Backtracking only ever takes values from the domain of the current variable.
+
+\textbf{4.} Call the queens q1 to q4, by row.
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Try} & \textbf{Deleted from the future} & \textbf{Result}\\\midrule
+1 & q1=a & q2: a, b; q3: a, c; q4: a, d & assign\\
+2 & q2=c & q3: b, d & \textbf{q3 is empty}: undo, reject q2=c\\
+3 & q2=d & q3: d; q4: b & assign\\
+4 & q3=b & q4: c & \textbf{q4 is empty}: undo, reject q3=b\\
+5 & -- & -- & q3 has no values left: back to q2; then q2 has no values left: back to q1\\
+6 & q1=b & q2: a, b, c; q3: b, d; q4: b & assign\\
+7 & q2=d & q3: c; q4: d & assign\\
+8 & q3=a & q4: a & assign\\
+9 & q4=c & nothing & assign: \textbf{solution}\\
+\bottomrule\end{tabularx}\end{center}
+The solution is \textbf{b, d, a, c}. It tries 8 values; Backtracking tries 26.
+
+\textbf{5.} (a) It goes on to F and tries r. This deletes r from C, whose domain becomes empty. F=r is undone, F has nothing left, and it goes back to B. (b) It would have \textbf{rejected B=b} without assigning it: A has only r and C has only r, but A and C touch, so one of the two domains becomes empty.
+
+\textbf{6.} \textbf{White.} After A's ``no'', everyone knows that B or C is black. B can be sure of being black only if B sees that C is white.
+
+\textbf{7.}
+\begin{center}\small
+\begin{tabular}{@{}lcl@{}}\toprule
+\textbf{Method} & \textbf{Tried} & \textbf{What happens}\\\midrule
+Backtracking & 10 & for each of X's 2 values: 2 values of Y, then 2 of Z\\
+Forward checking & 4 & X=1 leaves Y=\{2\}, Z=\{2\}. Y=2 empties Z. The same for X=2\\
+AC lookahead & 2 & X=1 leaves Y=\{2\}, Z=\{2\}, which conflict. The same for X=2\\\bottomrule
+\end{tabular}\end{center}
+
+\Needspace{16\baselineskip}
+\textbf{8.} (a)
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Try} & \textbf{Deleted from the future} & \textbf{Result}\\\midrule
+1 & P=r & Q: r; R: r; S: r & assign\\
+2 & Q=g & S: g & \textbf{S is empty}: undo, reject Q=g\\
+3 & -- & -- & Q has no values left: back to P\\
+4 & P=g & Q: g; R: g; S: g & assign\\
+5 & Q=r & S: r & \textbf{S is empty}: undo, reject Q=r\\
+6 & -- & -- & Q has no values left: back to P\\
+7 & P=b & R: b & assign\\
+8 & Q=r & S: r & assign\\
+9 & R=r & nothing & assign\\
+10 & S=g & T: g & assign\\
+11 & T=r & nothing & assign: \textbf{solution}\\
+\bottomrule\end{tabularx}\end{center}
+The solution is \textbf{P=b, Q=r, R=r, S=g, T=r}, with 9 values tried (Backtracking tries 26).
+
+(b) P=r deletes r from Q, R and S. Now Q=\{g\} and S=\{g\}, but Q and S must differ. One of them becomes empty, so \textbf{P=r is rejected} before it is assigned. The same happens to P=g.
+
+(c) \textbf{Yes}: every value has a partner in every neighbour, so AC-3 deletes nothing. Yet P=r and P=g are both hopeless. Pruning once before the search is not enough. After each choice there is something new to find, and that is why lookahead helps.
+
+\textbf{9.} \fn{SelectValue-FC} takes values out of $D'_i$ in order to try them. If all fail, $D'_i$ is empty. Restoring only what $a_{i-1}$ \emph{pruned} does not bring back the values that were \emph{tried}. \emph{Example:} on the seven-region map, F=r fails under B=b. When B=g is tried next, F's domain is still empty, so B=g is rejected, although nothing has shown that it is wrong. In the end the program reports no solution, although 15 exist. \emph{Repair:} when leaving $x_i$, also restore the values tried there; or let every level work on its own copy of the domains.
+
+\textbf{10.} (a) \textbf{True.} That future variable has no value consistent with the assignment so far and $a_i$, so they cannot be extended to a solution.
+
+(b) \textbf{False.} It avoids many dead ends, but arc consistency does not guarantee a solution. Several future variables may still conflict as a group.
+
+(c) \textbf{True.} Forward checking tries a value only if it agrees with the past, and follows it only if every future domain is non-empty. Backtracking tries at least all of these.
+
+(d) \textbf{False.} Solving CSPs in general is NP-complete. Lookahead helps in practice, but the worst case is still exponential.
+
+(e) \textbf{False.} \emph{Using} a trained network needs no search, but \emph{training} it does: gradient descent over the weights.
+
+\end{document}

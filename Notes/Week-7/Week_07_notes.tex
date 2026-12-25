@@ -1,0 +1,1547 @@
+% AI: Search Methods for Problem Solving -- Week 7 notes
+% Compile with: pdflatex Week_07_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 7}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 7: Game Playing\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+\textbf{References.} \src{66} is slide 66 of \textit{10.\ AI-SMPS-POD-Game-Playing.pdf}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{Names of nodes} \added. I call the root A. Its children are A1, A2, \dots; the children of A1 are A11, A12, \dots{} and so on. In drawings, \textbf{squares are Max and circles are Min}, as on the slides.
+
+\textbf{Lecture 7.6 (Minimax and AlphaBeta) has no transcript.} Its section uses the slides only, and anything I say to join them up is marked. The demo (7.11) has a transcript but no slides.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+7.1 Game theory & Game Theory & 2--10\\
+7.2 Types of games & Types of Games & 11--14\\
+7.3 Popular recreational games & Popular Recreational Games & 15--29\\
+7.4 Board games and game trees & Board Games and Game Trees & 30--47\\
+7.5 The evaluation function & The Evaluation Function & 48--58\\
+7.6 Minimax and AlphaBeta & \textbf{Missing} & 58--72\\
+7.7 Strategies and clusters & Strategies and Clusters & 72--80\\
+7.8 SSS*: refining the best cluster & SSS\_ Refining the Best Cluster & 80--87\\
+7.9 Algorithm SSS* & Algorithm SSS\_ & 88--95\\
+7.10 SSS*: an example & SSS\_ An Example & 95--113\\
+7.11 Game programs demo & Game Programs Demo & None\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{If time is short,} give most of it to Lectures 7.4 and 7.6--7.10. The first three are background.
+
+\newpage
+\section{Lecture 7.1: Game theory}
+\begin{idea}
+A game models a situation where your result depends on what others do as well. If every player is rational and selfish, the outcome settles at a \textbf{Nash equilibrium}. The prisoner's dilemma shows that this outcome can be worse for everyone than cooperating. \src{3--10}
+\end{idea}
+\textbf{Link to earlier weeks.} Until now a single agent searched for a solution. Now there are other agents, with their own goals. \src{T 0:16}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Game & A situation with several decision makers & A model of interaction among rational players: who they are, what they prefer, which strategies they have, and how these affect the outcome \src{4}\\
+Payoff & What you get at the end & The value of an outcome to a player; it depends on the others' strategies too \src{4}\\
+Rational & Always acts for its own gain & Chooses so as to maximise its own payoff \src{4}\\
+Nash equilibrium & No regrets & An outcome where no player can gain by changing \emph{only its own} decision \src{5}\\
+Pareto optimal & Nobody can gain unless someone loses & The lecturer uses this for the best joint outcome \src{T 9:58}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{The prisoner's dilemma}
+Two suspects are questioned separately. Each may stay silent (\emph{cooperate} with the other) or betray the other (\emph{defect}). Payoffs are minus the years in prison, written (A, B). \src{8--9}
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}\toprule
+& \textbf{B cooperates} & \textbf{B defects}\\\midrule
+\textbf{A cooperates} & $-1,\,-1$ & $-3,\ 0$\\
+\textbf{A defects} & $0,\,-3$ & $\mathbf{-2,\,-2}$\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Reasoning as player A} \src{10, T 14:37}
+\begin{itemize}
+\item If B defects: defecting gives $-2$, cooperating gives $-3$. \textbf{Defect.}
+\item If B cooperates: defecting gives $0$, cooperating gives $-1$. \textbf{Defect.}
+\end{itemize}
+Defecting is better whatever B does. B reasons in the same way, so both defect and serve 2 years each. Had both stayed silent, they would have served 1 year each.
+
+\textbf{Why (defect, defect) is a Nash equilibrium:} if A alone switches to silence, A goes from $-2$ to $-3$. The same is true for B. \textbf{Why (silent, silent) is not:} either player alone can move from $-1$ to $0$ by defecting.
+
+\textbf{The general rule} \src{9}. Name the payoffs T (temptation to betray), R (reward for cooperating), P (punishment when both defect) and S (sucker's payoff). Whenever $T>R>P>S$, both players defect. Here $0>-1>-2>-3$.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Calling the equilibrium the \emph{best} outcome. It is only \emph{stable}.
+\item Testing an equilibrium by changing both players at once. Change one at a time.
+\end{itemize}
+\begin{warn}{Points to be careful about}
+\begin{itemize}
+\item \textbf{T 12:50} says ``T is a punishment''. On slide 9, \textbf{P} is the punishment and \textbf{T} is the temptation.
+\item \textbf{T 12:50} puts A's choices on the columns. On the slide, A's choices are the \textbf{rows}.
+\item Slide 9 says both defect ``even if the game is repeated many times''. \added{} That argument needs a known, fixed number of rounds. If the players do not know when the game ends, cooperation can be sustained.
+\item \textbf{T 04:23} promises an example with no Nash equilibrium, which never comes. \added{} Rock-paper-scissors has none if each player must pick one fixed move. It does have one if they may choose at random.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 7.2: Types of games}
+\begin{idea}
+Games differ in three ways: the \textbf{total payoff}, the \textbf{number of players}, and how much \textbf{uncertainty} there is. Chess is the simplest kind to program: zero sum, two players, no uncertainty. \src{12--14}
+\end{idea}
+\textbf{Link to the previous lecture.} The prisoner's dilemma was one kind of game. This lecture places it among the others.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Total payoff & \textbf{Meaning} & \textbf{Example}\\\midrule
+Zero sum & What one gains, another loses: pure competition & Chess\\
+Positive sum & Most or all gain: cooperation & Two students studying together\\
+Negative sum & Most or all lose & A price war between two firms\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The model is your choice} \src{13, T 2:13}. A price war is negative sum for the two firms. Include the \emph{consumer}, who pays less, and it becomes zero sum. In the same way, football and bridge have many people but are usually treated as two-player games between teams.
+
+\textbf{Two sources of uncertainty} \src{14, T 4:08}
+\begin{itemize}
+\item \textbf{Incomplete information:} you cannot see something, such as the other player's cards or a rival firm's plans.
+\item \textbf{Stochasticity:} actions have chance outcomes, such as dice in backgammon or a shot at the basket.
+\end{itemize}
+\textbf{Common mistake} \added. Mixing these up. In backgammon you see the whole board, but the dice are random. In bridge no dice are thrown after the deal, but you cannot see the cards.
+
+\newpage
+\section{Lecture 7.3: Popular recreational games}
+\begin{idea}
+A tour of games that people have programmed. Programs now beat the best humans at almost all of them. \textbf{Contract bridge is the open challenge}, because it mixes hidden cards, communication, deception and planning. \src{16--29}
+\end{idea}
+\textbf{Link to the previous lecture.} These are real examples of the types of game in Lecture 7.2.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y >{\raggedright\arraybackslash}p{5.5cm}@{}}\toprule
+Game & \textbf{What makes it interesting} & \textbf{Landmark program}\\\midrule
+Checkers & An early test bed for machine learning & Samuel, 1952: improved by playing, and beat its creator \src{20}\\
+Chess & Perfect information, huge tree & Deep Blue beat Kasparov, 1997 \src{23}\\
+Go & $19\times19$ board; a very large branching factor & AlphaGo (DeepMind) beat Lee Sedol, 2016 \src{24}\\
+Scrabble & Needs a word list and combinatorial search & Maven (Brian Sheppard, 2002) \src{25}\\
+Backgammon & Dice, so stochastic moves & TD-Gammon (Tesauro): 300,000 games against itself \src{26}\\
+Poker & Hidden cards and bluffing & Pluribus (CMU, 2019): six-player games \src{27}\\
+Bridge & Partners, bidding, inference, deception & None better than humans, says the lecture \src{28}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Chess dates worth knowing} \src{21--23}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+1950 & Claude Shannon publishes a paper on programming a computer to play chess\\
+1951 & Alan Turing develops, on paper, a program for a full game\\
+1956 & John McCarthy invents alpha-beta search (others are credited too)\\
+1968--78 & David Levy bets that no program will beat him in ten years, and wins\\
+1997 & Deep Blue beats Kasparov in a six-game match\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Chess and bridge compared} \src{29, T 27:03}. Chess always starts from the same position, with the same goal and nothing hidden. In bridge nearly every deal is new, the goal is set by the bidding, and even with all cards visible one deal's tree has about $10^{21}$ leaves.
+\begin{warn}{Numbers that differ}
+\begin{itemize}
+\item \textbf{Bridge deals.} Slide 29 says $5\times10^{27}$ and the transcript says ``2 raise to 27''. \added{} The exact count is $52!/(13!)^4\approx5.4\times10^{28}$.
+\item \textbf{AlphaGo.} The transcript \src{T 14:38} says a six-game match. \added{} It was five games, and AlphaGo won 4--1.
+\item \textbf{Lecture date.} The transcripts were recorded around 2022, so ``no program is better than humans at bridge'' is a statement from that time.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 7.4: Board games and game trees}
+\begin{idea}
+A board game can be drawn as a \textbf{game tree} whose layers alternate between Max and Min. The \textbf{minimax rule} works out the result of perfect play from the leaves up. Real trees are far too big, so programs look only $k$ moves ahead and \textbf{estimate} the value there. \src{31--47}
+\end{idea}
+\textbf{Link to the previous lectures.} The prisoner's dilemma had one move each. Board games have many moves in turn, and this is why we need trees. \src{T 0:15}
+
+\subsection{What counts as a board game here}
+\src{31, T 01:08}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Property} & \textbf{Meaning}\\\midrule
+Two person & Max and Min\\
+Zero sum & win $+1$, loss $-1$, draw 0\\
+Complete information & both see the board and all possible moves\\
+Alternate moves & a double move can be modelled as one compound move\\
+Deterministic & no chance\\\bottomrule
+\end{tabular}\end{center}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Game tree & All ways the game can go & A layered tree in which Max and Min choose alternately. A path from root to leaf is one game \src{32--33}\\
+Minimax value & The result when both play perfectly & The value reached by backing up leaf values with the minimax rule \src{34}\\
+Strategy & A complete plan for one player & A subtree that fixes all of that player's choices, and allows all of the opponent's \src{37}\\
+Ply & One move by one player & One level of the tree\\
+Horizon & As far as we look & The level where search stops and \fn{eval} is used \src{46}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{The minimax backup rule}
+Values are from \textbf{Max's point of view}. \src{34}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Node} & \textbf{With labels} & \textbf{With numbers}\\\midrule
+Max & W if any child is W; else D if any is D; else L & largest child value\\
+Min & L if any child is L; else D if any is D; else W & smallest child value\\\bottomrule
+\end{tabular}\end{center}
+The children may be handled in any order, breadth first or depth first, as long as they have values before the parent does. \src{T 11:43}
+
+\textbf{A small example} \added
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (2.97,0.00)--(1.40,-1.00);
+\draw[black!70] (1.40,-1.00)--(0.70,-2.00);
+\draw[black!70] (1.40,-1.00)--(2.10,-2.00);
+\draw[line width=2pt,ink] (2.97,0.00)--(4.55,-1.00);
+\draw[line width=2pt,ink] (4.55,-1.00)--(3.50,-2.00);
+\draw[line width=2pt,ink] (4.55,-1.00)--(5.60,-2.00);
+\draw[black!70] (5.60,-2.00)--(4.90,-3.00);
+\draw[line width=2pt,ink] (5.60,-2.00)--(6.30,-3.00);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.97,0.00){W};
+\node[font=\tiny,anchor=south west,text=ink] at (3.17,0.10){A};
+\node[mn] at (1.40,-1.00){D};
+\node[font=\tiny,anchor=south east,text=ink] at (1.20,-0.90){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.70,-2.00){W};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.10,-2.00){D};
+\node[mn] at (4.55,-1.00){W};
+\node[font=\tiny,anchor=south west,text=ink] at (4.75,-0.90){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.50,-2.00){W};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.60,-2.00){W};
+\node[font=\tiny,anchor=south west,text=ink] at (5.80,-1.90){A22};
+\node[mn] at (4.90,-3.00){L};
+\node[mn] at (6.30,-3.00){W};
+\end{tikzpicture}\end{center}
+A1 is a Min node with children W and D, so it is worth D. A22 is a Max node with L and W, so it is worth W. A2 then has only W's, so it is worth W, and the root is W. \textbf{Max can force a win} by starting with A2.
+
+On the larger tree of slides 32--36, the root is also a win for Max.
+
+\Needspace{12\baselineskip}
+\subsection{Strategies}
+\begin{algorithmic}[1]
+\Function{Construct-Strategy}{MAX}
+\State traverse the tree starting at the root
+\If{level is MAX} choose one branch below it \EndIf
+\If{level is MIN} choose all branches below it \EndIf
+\State \Return the subtree constructed
+\EndFunction
+\end{algorithmic}
+\src{37} \textbf{Why all branches at Min?} Max can decide its own moves, but it must be ready for \emph{anything} Min does.
+
+\textbf{The value of a strategy is the smallest leaf in it.} Once Max's choices are fixed, only Min still chooses, and Min heads for the lowest leaf. \src{39} In the example above:
+\begin{itemize}
+\item The strategy ``play A1'' has leaves W and D. Min chooses D, so its value is D.
+\item The strategy ``play A2, and at A22 choose the W'' has only W leaves. It is a \textbf{winning strategy}.
+\end{itemize}
+A strategy for Min is the mirror image: all branches at Max, one at Min. Put a strategy for Max on top of a strategy for Min, and exactly one path is in both. \textbf{That path is the game that gets played.} \src{40}
+
+\textbf{Strategies and minimax agree} \added. The minimax value is the value of Max's \emph{best} strategy:
+\[\text{minimax value}=\max_{\text{strategies }s}\ \min_{\text{leaves }\ell\text{ in }s}\text{value}(\ell).\]
+\emph{Why:} use induction on depth. At a leaf it is obvious. At a Max node, a strategy picks one child, so the best strategy takes the best child. At a Min node, a strategy includes every child, so its value is the smallest of the children's values, and each part can be made best separately. These are exactly the two backup rules. This fact is the basis of SSS*.
+
+\subsection{Why we cannot search the whole tree}
+\begin{itemize}
+\item \textbf{Tic-tac-toe:} at most $9!=362{,}880$ games. \src{41} \added{} Many end early, so the real number is 255,168.
+\item \textbf{Chess:} about 35 choices per move and 80 moves, so $35^{80}$, which the slide gives as about $10^{120}$. \src{41}
+\end{itemize}
+\textbf{How big is that?} A machine that checks $10^{12}$ leaves per second needs $10^{108}$ seconds, or roughly $10^{97}$ centuries. If each of $10^{75}$ particles in the universe were such a machine, it would still take $10^{22}$ centuries. \src{44--45} (The slides make the arithmetic easy by using 100 seconds in a minute, 100 hours in a day, and so on.)
+
+\textbf{Beating a champion does not need perfect play.} Deep Blue only had to play better than Kasparov. Nobody knows the result of perfect chess. \src{T 17:21}
+
+\subsection{What programs do instead}
+\src{46--47, T 22:28}
+\begin{enumerate}
+\item Search $k$ ply ahead.
+\item Apply an evaluation function to the nodes on the horizon.
+\item Back the values up with the minimax rule, and make the best move.
+\item Wait for the opponent's move. Then \textbf{search again} from the new position.
+\end{enumerate}
+Each new search sees two ply further into the game than the last one did.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Drawing a strategy as a single path. A path is one \emph{game}; a strategy is a \emph{subtree}.
+\item Giving a strategy its largest leaf value. Min decides, so it is the \emph{smallest}.
+\item Reading values from Min's side. A leaf of $-1$ is good for Min.
+\end{itemize}
+
+\newpage
+\section{Lecture 7.5: The evaluation function}
+\begin{idea}
+$\fn{eval}$ looks at a position, without searching, and says how good it is for Max. It adds up \textbf{material} and \textbf{positional} features. Because it is never perfect, programs combine it with lookahead. \src{48--57}
+\end{idea}
+\textbf{Link to the previous lecture.} $k$-ply search needs a number at the horizon. This lecture says where that number comes from.
+
+\subsection{What it returns}
+A value between $-$Large and $+$Large. $+$Large is a win for Max and $-$Large is a win for Min. In between, positive is good for Max. It is \emph{static}: like a heuristic function, it looks only at the position given. \src{48, T 0:49}
+
+\subsection{Example 1: tic-tac-toe}
+\[\fn{eval}(N)=\text{lines still open to Max}-\text{lines still open to Min}\]
+Lines are rows, columns and diagonals. A line is open to a player if the \emph{opponent} has no mark on it. \src{49}
+\begin{center}
+\begin{tikzpicture}[x=0.55cm,y=0.55cm]
+\foreach \k/\ox/\oy/\t in {0/0/1/{6-5=1},1/0/0/{5-5=0},2/1/0/{6-5=1},3/2/0/{5-5=0},4/1/1/{4-5=-1}}{
+\begin{scope}[xshift=\k*2.9cm]
+\draw (1,0)--(1,3)(2,0)--(2,3)(0,1)--(3,1)(0,2)--(3,2);
+\node at (0.5,2.5){$\times$};\node at (\ox+0.5,\oy+0.5){$\circ$};
+\node[font=\small] at (1.5,-0.7){$\t$};
+\end{scope}}
+\end{tikzpicture}\end{center}
+Max has played in a corner, and these are Min's replies, leaving out mirror images. The last one, in the centre, is best for Min: Max keeps 4 open lines and Min has 5. So Min backs up $\min(1,0,1,0,-1)=\mathbf{-1}$. The true value of the game is 0, a draw; \fn{eval} is only an estimate. \src{T 2:32}
+
+\subsection{Example 2: chess, after Shannon}
+\src{50, T 7:50}. Primes mark the opponent's pieces.
+\begin{align*}
+f(p)=\ &200(K-K')+9(Q-Q')+5(R-R')+3(B-B'+N-N')+1(P-P')\\
+&-0.5(D-D'+S-S'+I-I')+0.1(M-M')+\cdots
+\end{align*}
+$D$, $S$, $I$ count doubled, blocked and isolated pawns, which are weaknesses, so they are subtracted. $M$ is mobility, the number of legal moves.
+
+\textbf{Worked example} \added. Max is a rook up but two pawns down. Max has one more isolated pawn than Min, and 30 legal moves against 24. Then
+\[f=5(1)+1(-2)-0.5(1)+0.1(6)=5-2-0.5+0.6=\mathbf{3.1}.\]
+
+Deep Blue's function had about 8000 parts. \src{50} Traditionally, human experts set the weights. \textbf{AlphaGo} learned from past human games; \textbf{AlphaGo Zero} was given only the rules, learned by playing itself (deep reinforcement learning), and beat AlphaGo easily. \src{52, T 13:30}
+
+\subsection{Evaluation or lookahead?}
+With a perfect \fn{eval}, one ply would be enough. Grandmasters come close: de Groot showed that they store tens of thousands of patterns. We do not know how to write such a function, so programs use both. \src{53, T 14:56}
+
+\textbf{They can replace each other.} A \emph{fork}, where one knight attacks both queen and rook, can be found by looking further ahead, or be recognised directly by a pattern in \fn{eval}. \src{54}
+
+\subsection{Three things that go wrong}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Problem & \textbf{What happens} & \textbf{What helps}\\\midrule
+Zugzwang & The player who must move is worse off \emph{because} it must move. The same position can be good or bad, depending on whose turn it is \src{55--56} & Include ``whose turn'' in \fn{eval}\\
+Poisoned rook & White is behind an unbreakable wall of pawns and has a sure draw. Deep Thought 2, looking 10 or 11 ply ahead, took a black rook with a pawn. That broke the wall, and it lost \src{57} & Neither material nor finite lookahead sees it. Humans see the pattern at once\\
+Horizon effect & A bad event is pushed just beyond the horizon & Secondary search (Lecture 7.10)\\\bottomrule
+\end{tabularx}\end{center}
+\begin{warn}{Small slip}
+\textbf{T 20:33} says the program captured ``the \emph{white} rook with the pawn''. Slide 57 is right: White's pawn took the \textbf{black} rook.
+\end{warn}
+
+\newpage
+\section{Lecture 7.6: Minimax and AlphaBeta}
+\begin{idea}
+\textbf{Minimax} visits the whole $k$-ply tree depth first. \textbf{AlphaBeta} gives the same answer, but skips parts that cannot matter. It carries two numbers: $\alpha$, the best that Max already has, and $\beta$, the best that Min already has. When $\alpha\ge\beta$, it stops looking at that node. \src{59--71}
+\end{idea}
+\textbf{Link to the previous lectures.} Lecture 7.4 gave the backup rule and Lecture 7.5 gave the leaf values. These are the algorithms that put them together. \textbf{There is no transcript for this lecture,} so explanations that go beyond the slides are my own.
+
+\Needspace{20\baselineskip}
+\subsection{Minimax}
+\begin{algorithmic}[1]
+\Function{Minimax}{$N$}
+\If{$N$ is a terminal node} \State \Return eval($N$) \EndIf
+\If{$N$ is a MAX node}
+\State value $\gets-\infty$
+\For{each child $C$ of $N$} \State value $\gets\max$(value, \Call{Minimax}{$C$}) \EndFor
+\Else \Comment{$N$ is a MIN node}
+\State value $\gets\infty$
+\For{each child $C$ of $N$} \State value $\gets\min$(value, \Call{Minimax}{$C$}) \EndFor
+\EndIf
+\State \Return value
+\EndFunction
+\end{algorithmic}
+\src{59} Here is the course's small tree, with all values backed up. \src{58}
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (7.60,0.00)--(3.80,-1.12);
+\draw[black!70] (3.80,-1.12)--(1.90,-2.24);
+\draw[black!70] (1.90,-2.24)--(0.95,-3.36);
+\draw[black!70] (0.95,-3.36)--(0.47,-4.48);
+\draw[black!70] (0.95,-3.36)--(1.42,-4.48);
+\draw[black!70] (1.90,-2.24)--(2.85,-3.36);
+\draw[black!70] (2.85,-3.36)--(2.38,-4.48);
+\draw[black!70] (2.85,-3.36)--(3.32,-4.48);
+\draw[black!70] (3.80,-1.12)--(5.70,-2.24);
+\draw[black!70] (5.70,-2.24)--(4.75,-3.36);
+\draw[black!70] (4.75,-3.36)--(4.27,-4.48);
+\draw[black!70] (4.75,-3.36)--(5.22,-4.48);
+\draw[black!70] (5.70,-2.24)--(6.65,-3.36);
+\draw[black!70] (6.65,-3.36)--(6.17,-4.48);
+\draw[black!70] (6.65,-3.36)--(7.12,-4.48);
+\draw[black!70] (7.60,0.00)--(11.40,-1.12);
+\draw[black!70] (11.40,-1.12)--(9.50,-2.24);
+\draw[black!70] (9.50,-2.24)--(8.55,-3.36);
+\draw[black!70] (8.55,-3.36)--(8.07,-4.48);
+\draw[black!70] (8.55,-3.36)--(9.03,-4.48);
+\draw[black!70] (9.50,-2.24)--(10.45,-3.36);
+\draw[black!70] (10.45,-3.36)--(9.97,-4.48);
+\draw[black!70] (10.45,-3.36)--(10.92,-4.48);
+\draw[black!70] (11.40,-1.12)--(13.30,-2.24);
+\draw[black!70] (13.30,-2.24)--(12.35,-3.36);
+\draw[black!70] (12.35,-3.36)--(11.88,-4.48);
+\draw[black!70] (12.35,-3.36)--(12.82,-4.48);
+\draw[black!70] (13.30,-2.24)--(14.25,-3.36);
+\draw[black!70] (14.25,-3.36)--(13.77,-4.48);
+\draw[black!70] (14.25,-3.36)--(14.72,-4.48);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.60,0.00){12};
+\node[font=\tiny,anchor=south west,text=ink] at (7.80,0.10){A};
+\node[mn] at (3.80,-1.12){9};
+\node[font=\tiny,anchor=south east,text=ink] at (3.60,-1.02){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.90,-2.24){11};
+\node[font=\tiny,anchor=south east,text=ink] at (1.70,-2.14){A11};
+\node[mn] at (0.95,-3.36){5};
+\node[font=\tiny,anchor=south east,text=ink] at (0.75,-3.26){A111};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.47,-4.48){21};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.42,-4.48){5};
+\node[mn] at (2.85,-3.36){11};
+\node[font=\tiny,anchor=south west,text=ink] at (3.05,-3.26){A112};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.38,-4.48){15};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.32,-4.48){11};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.70,-2.24){9};
+\node[font=\tiny,anchor=south west,text=ink] at (5.90,-2.14){A12};
+\node[mn] at (4.75,-3.36){8};
+\node[font=\tiny,anchor=south east,text=ink] at (4.55,-3.26){A121};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.27,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.22,-4.48){8};
+\node[mn] at (6.65,-3.36){9};
+\node[font=\tiny,anchor=south west,text=ink] at (6.85,-3.26){A122};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.17,-4.48){9};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.12,-4.48){13};
+\node[mn] at (11.40,-1.12){12};
+\node[font=\tiny,anchor=south west,text=ink] at (11.60,-1.02){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.50,-2.24){12};
+\node[font=\tiny,anchor=south east,text=ink] at (9.30,-2.14){A21};
+\node[mn] at (8.55,-3.36){5};
+\node[font=\tiny,anchor=south east,text=ink] at (8.35,-3.26){A211};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (8.07,-4.48){5};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.03,-4.48){12};
+\node[mn] at (10.45,-3.36){12};
+\node[font=\tiny,anchor=south west,text=ink] at (10.65,-3.26){A212};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.97,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (10.92,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.30,-2.24){13};
+\node[font=\tiny,anchor=south west,text=ink] at (13.50,-2.14){A22};
+\node[mn] at (12.35,-3.36){13};
+\node[font=\tiny,anchor=south east,text=ink] at (12.15,-3.26){A221};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.88,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (12.82,-4.48){14};
+\node[mn] at (14.25,-3.36){7};
+\node[font=\tiny,anchor=south west,text=ink] at (14.45,-3.26){A222};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.77,-4.48){7};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (14.72,-4.48){10};
+\end{tikzpicture}\end{center}
+\textbf{Cost} \added. With $b$ moves per position and $d$ ply, it inspects all $b^d$ leaves. It stores only one path and its siblings, so space is $O(bd)$.
+
+\needspace{17\baselineskip}
+\subsection{Alpha and beta}
+\src{61}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+& \textbf{Alpha} & \textbf{Beta}\\\midrule
+Stored at & Max nodes (alpha nodes) & Min nodes (beta nodes)\\
+Meaning & best value found so far for Max & best value found so far for Min\\
+Bound & a \emph{lower} bound on the node & an \emph{upper} bound on the node\\
+Can change & only upwards & only downwards\\
+Rejects & anything lower & anything higher\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The first idea} \src{60}: once Max has found a winning move, it need not look at others. AlphaBeta extends this to moves that are merely \emph{good enough}.
+
+\textbf{In tic-tac-toe} \src{62}. Opening in the corner is worth $-1$, so the root has $\alpha=-1$. Now try the edge. Min's first reply gives $5-6=-1$, so the edge is worth \emph{at most} $-1$. It cannot beat the corner. Skip the rest of Min's replies: an \textbf{alpha cutoff}.
+
+\subsection{Which nodes can influence the root?}
+\src{63--64, after Judea Pearl}. Look at the path from the root down to a node $J$. Every Max node on it has a partial value $\alpha_1,\alpha_2,\dots$, and every Min node has $\beta_1,\beta_2,\dots$. Let
+\[\alpha=\max(\alpha_1,\alpha_2,\dots),\qquad\beta=\min(\beta_1,\beta_2,\dots).\]
+$J$'s value reaches the root only if it beats all the alphas \emph{and} is below all the betas. So keep searching only \textbf{while $\alpha<\beta$}. The pair $(\alpha,\beta)$ is often called the \emph{window}.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+& \textbf{Alpha cutoff} & \textbf{Beta cutoff}\\\midrule
+Happens at & a Min node & a Max node\\
+Caused by & an $\alpha$ from a Max \emph{ancestor} & a $\beta$ from a Min \emph{ancestor}\\
+In words & ``Min can already hold this to $\beta$, and Max has something at least as good elsewhere'' & ``Max can already get $\alpha$ here, and Min will never allow it''\\\bottomrule
+\end{tabularx}\end{center}
+\src{65} The ancestor need not be the parent. It can be much further up.
+
+\Needspace{21\baselineskip}
+\subsection{The AlphaBeta algorithm}
+\begin{algorithmic}[1]
+\Function{Alpha-Beta}{$N,\alpha,\beta$} \Comment{first call: $\alpha=-$Large, $\beta=+$Large}
+\If{$N$ is a terminal node} \State \Return eval($N$) \EndIf
+\If{$N$ is a MAX node}
+\For{each child $C$ of $N$}
+\State $\alpha\gets\max(\alpha,$ \Call{Alpha-Beta}{$C,\alpha,\beta$}$)$
+\State \textbf{if} $\alpha\ge\beta$ \textbf{then return} $\beta$ \Comment{beta cutoff}
+\EndFor
+\State \Return $\alpha$
+\Else \Comment{$N$ is a MIN node}
+\For{each child $C$ of $N$}
+\State $\beta\gets\min(\beta,$ \Call{Alpha-Beta}{$C,\alpha,\beta$}$)$
+\State \textbf{if} $\alpha\ge\beta$ \textbf{then return} $\alpha$ \Comment{alpha cutoff}
+\EndFor
+\State \Return $\beta$
+\EndIf
+\EndFunction
+\end{algorithmic}
+\src{66} \textbf{Notice line 8:} on a cutoff at a Max node it returns $\beta$, not $\alpha$. The exact value no longer matters, because the parent will ignore it.
+
+\subsection{Why cutoffs are safe \texorpdfstring{\added}{[Added]}}
+Take an alpha cutoff at a Min node $J$. Some Max ancestor $P$ already has the value $\alpha$ from another branch.
+\begin{enumerate}
+\item $J$ has found a child of value $\beta\le\alpha$. Min takes the smallest child, so $J$ is worth at most $\beta$, whatever the unseen children are.
+\item If play from $P$ goes to $J$, then $P$ gets at most $\beta\le\alpha$ this way.
+\item $P$ already has $\alpha$ elsewhere, so this branch cannot raise $P$'s value.
+\item So the unseen children of $J$ cannot change the value of $P$, or of the root. \hfill$\blacksquare$
+\end{enumerate}
+A beta cutoff is the same argument with Max and Min exchanged.
+
+\needspace{16\baselineskip}
+\subsection{Trace on the small tree}
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (7.60,0.00)--(3.80,-1.12);
+\draw[black!70] (3.80,-1.12)--(1.90,-2.24);
+\draw[black!70] (1.90,-2.24)--(0.95,-3.36);
+\draw[black!70] (0.95,-3.36)--(0.47,-4.48);
+\draw[black!70] (0.95,-3.36)--(1.42,-4.48);
+\draw[black!70] (1.90,-2.24)--(2.85,-3.36);
+\draw[black!70] (2.85,-3.36)--(2.38,-4.48);
+\draw[black!70] (2.85,-3.36)--(3.32,-4.48);
+\draw[black!70] (3.80,-1.12)--(5.70,-2.24);
+\draw[black!70] (5.70,-2.24)--(4.75,-3.36);
+\draw[black!70] (4.75,-3.36)--(4.27,-4.48);
+\draw[black!70] (4.75,-3.36)--(5.22,-4.48);
+\draw[black!70] (5.70,-2.24)--(6.65,-3.36);
+\draw[black!70] (6.65,-3.36)--(6.17,-4.48);
+\draw[black!70] (6.65,-3.36)--(7.12,-4.48);
+\draw[black!70] (7.60,0.00)--(11.40,-1.12);
+\draw[black!70] (11.40,-1.12)--(9.50,-2.24);
+\draw[black!70] (9.50,-2.24)--(8.55,-3.36);
+\draw[black!70] (8.55,-3.36)--(8.07,-4.48);
+\draw[dashed,black!40] (8.55,-3.36)--(9.03,-4.48);
+\draw[warnc,thick] (8.63,-3.94)--++(.26,.12) (8.67,-4.05)--++(.26,.12);
+\draw[black!70] (9.50,-2.24)--(10.45,-3.36);
+\draw[black!70] (10.45,-3.36)--(9.97,-4.48);
+\draw[black!70] (10.45,-3.36)--(10.92,-4.48);
+\draw[black!70] (11.40,-1.12)--(13.30,-2.24);
+\draw[black!70] (13.30,-2.24)--(12.35,-3.36);
+\draw[black!70] (12.35,-3.36)--(11.88,-4.48);
+\draw[black!70] (12.35,-3.36)--(12.82,-4.48);
+\draw[dashed,black!40] (13.30,-2.24)--(14.25,-3.36);
+\draw[warnc,thick] (13.61,-2.82)--++(.26,.12) (13.65,-2.93)--++(.26,.12);
+\draw[dashed,black!40] (14.25,-3.36)--(13.77,-4.48);
+\draw[dashed,black!40] (14.25,-3.36)--(14.72,-4.48);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.60,0.00){12};
+\node[font=\tiny,anchor=south west,text=ink] at (7.80,0.10){A};
+\node[mn] at (3.80,-1.12){9};
+\node[font=\tiny,anchor=south east,text=ink] at (3.60,-1.02){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.90,-2.24){11};
+\node[font=\tiny,anchor=south east,text=ink] at (1.70,-2.14){A11};
+\node[mn] at (0.95,-3.36){5};
+\node[font=\tiny,anchor=south east,text=ink] at (0.75,-3.26){A111};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.47,-4.48){21};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.42,-4.48){5};
+\node[mn] at (2.85,-3.36){11};
+\node[font=\tiny,anchor=south west,text=ink] at (3.05,-3.26){A112};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.38,-4.48){15};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.32,-4.48){11};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.70,-2.24){9};
+\node[font=\tiny,anchor=south west,text=ink] at (5.90,-2.14){A12};
+\node[mn] at (4.75,-3.36){8};
+\node[font=\tiny,anchor=south east,text=ink] at (4.55,-3.26){A121};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.27,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.22,-4.48){8};
+\node[mn] at (6.65,-3.36){9};
+\node[font=\tiny,anchor=south west,text=ink] at (6.85,-3.26){A122};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.17,-4.48){9};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.12,-4.48){13};
+\node[mn] at (11.40,-1.12){12};
+\node[font=\tiny,anchor=south west,text=ink] at (11.60,-1.02){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.50,-2.24){12};
+\node[font=\tiny,anchor=south east,text=ink] at (9.30,-2.14){A21};
+\node[mn] at (8.55,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (8.35,-3.26){A211};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (8.07,-4.48){5};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=black!14,text=black!45,draw=black!35] at (9.03,-4.48){12};
+\node[mn] at (10.45,-3.36){12};
+\node[font=\tiny,anchor=south west,text=ink] at (10.65,-3.26){A212};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.97,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (10.92,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.30,-2.24){12};
+\node[font=\tiny,anchor=south west,text=ink] at (13.50,-2.14){A22};
+\node[mn] at (12.35,-3.36){12};
+\node[font=\tiny,anchor=south east,text=ink] at (12.15,-3.26){A221};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.88,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (12.82,-4.48){14};
+\node[mn,draw=black!35] at (14.25,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (14.45,-3.26){A222};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=black!14,text=black!45,draw=black!35] at (13.77,-4.48){7};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=black!14,text=black!45,draw=black!35] at (14.72,-4.48){10};
+\end{tikzpicture}\end{center}
+\src{67} Grey leaves are never inspected. Each row is one inner node, in the order in which they \emph{finish}.
+\begin{center}\small\begin{tabular}{@{}llcccl@{}}\toprule
+\textbf{Node} & \textbf{Player} & $(\alpha,\beta)$ \textbf{received} & \textbf{Children returned} & $(\alpha,\beta)$ \textbf{at the end} & \textbf{Returns}\\\midrule
+A111 & Min & ($-\infty$, $\infty$) & 21, 5 & ($-\infty$, 5) & \textbf{5}\\
+A112 & Min & (5, $\infty$) & 15, 11 & (5, 11) & \textbf{11}\\
+A11 & Max & ($-\infty$, $\infty$) & 5, 11 & (11, $\infty$) & \textbf{11}\\
+A121 & Min & ($-\infty$, 11) & 12, 8 & ($-\infty$, 8) & \textbf{8}\\
+A122 & Min & (8, 11) & 9, 13 & (8, 9) & \textbf{9}\\
+A12 & Max & ($-\infty$, 11) & 8, 9 & (9, 11) & \textbf{9}\\
+A1 & Min & ($-\infty$, $\infty$) & 11, 9 & ($-\infty$, 9) & \textbf{9}\\
+A211 & Min & (9, $\infty$) & 5 (A2112 skipped) & (9, 5) & \textbf{9}, alpha cutoff\\
+A212 & Min & (9, $\infty$) & 13, 12 & (9, 12) & \textbf{12}\\
+A21 & Max & (9, $\infty$) & 9, 12 & (12, $\infty$) & \textbf{12}\\
+A221 & Min & (9, 12) & 13, 14 & (9, 12) & \textbf{12}\\
+A22 & Max & (9, 12) & 12 (A222 skipped) & (12, 12) & \textbf{12}, beta cutoff\\
+A2 & Min & (9, $\infty$) & 12, 12 & (9, 12) & \textbf{12}\\
+A & Max & ($-\infty$, $\infty$) & 9, 12 & (12, $\infty$) & \textbf{12}\\
+\bottomrule\end{tabular}\end{center}
+\begin{itemize}
+\item \textbf{Alpha cutoff at A211.} Its first leaf is 5. Max already has 9 at the root, through A1. So A211 can never matter, and leaf 12 is skipped.
+\item \textbf{Beta cutoff at A22.} A221 is worth at least 12 to Max. Min at A2 already has 12 through A21, so it gains nothing here, and A222 is skipped.
+\end{itemize}
+\textbf{Returned values can be clipped} \added. A221 is really worth $\min(13,14)=13$, but it returns 12, because it received $\beta=12$ and never raises it. The parent only needs to know ``12 or more''. This is why some values here differ from the minimax tree above.
+
+Result: value \textbf{12}, with \textbf{13 of 16} leaves inspected.
+
+\needspace{12\baselineskip}
+\subsection{The order of moves matters}
+\src{68--71} All three runs are on 36-leaf trees with 3, 3, 2 and 2 children per level.
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}\toprule
+\textbf{Tree} & \textbf{Slide's count} & \textbf{Recomputed} \added & \textbf{Value}\\\midrule
+Large tree, left to right & 26 & \textbf{25} & 32\\
+Large tree, right to left & 22 & 22 & 32\\
+Extreme example, best moves first & 11 & 11 & 32\\\bottomrule
+\end{tabular}\end{center}
+The value never changes; only the work does. AlphaBeta prunes most when good moves come first, because then $\alpha$ and $\beta$ become tight early. While the opponent is thinking, a program can use the last search to reorder moves for the next one. \src{71}
+
+\textbf{The best case} \added. With the best move always first, AlphaBeta inspects $b^{\lceil d/2\rceil}+b^{\lfloor d/2\rfloor}-1$ leaves. That is about the square root of $b^d$, so in the same time it can look \textbf{about twice as deep}. For the extreme example, whose branching differs by level, the same count is $3\cdot2+3\cdot2-1=11$, as on the slide.
+\begin{warn}{Slide 68 counts one leaf too many}
+The slide says AlphaBeta inspects 26 leaves. It draws a cutoff mark on the branch to the \textbf{12th leaf (60)}, but still shows its value. At that point $\alpha=25$ from the leaves 70 and 25, and the first leaf 20 already gives $\beta=20\le25$. So the 60 is pruned, and the count is \textbf{25}. Slide 109 repeats the slip.
+\end{warn}
+
+\Needspace{38\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+INF = float("inf")
+
+def minimax(node, is_max=True):
+    if not isinstance(node, list):            # a leaf holds its eval value
+        return node
+    values = [minimax(c, not is_max) for c in node]
+    return max(values) if is_max else min(values)
+
+def alphabeta(node, alpha=-INF, beta=INF, is_max=True, seen=None):
+    if not isinstance(node, list):
+        if seen is not None:
+            seen.append(node)                 # record the leaves inspected
+        return node
+    for child in node:
+        v = alphabeta(child, alpha, beta, not is_max, seen)
+        if is_max:
+            alpha = max(alpha, v)
+            if alpha >= beta:
+                return beta                   # beta cutoff
+        else:
+            beta = min(beta, v)
+            if alpha >= beta:
+                return alpha                  # alpha cutoff
+    return alpha if is_max else beta
+
+small = [[[[21, 5], [15, 11]], [[12, 8], [9, 13]]],
+         [[[5, 12], [13, 12]], [[13, 14], [7, 10]]]]
+seen = []
+print(minimax(small), alphabeta(small, seen=seen), len(seen))   # 12 12 13
+\end{lstlisting}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Passing alphas and betas \emph{up}. They are passed \emph{down}; only the returned value goes up.
+\item Naming a cutoff after the node where it happens. An \emph{alpha} cutoff happens at a \emph{Min} node; it is named after the bound that causes it.
+\item Pruning only when $\alpha>\beta$. The course prunes when they are \textbf{equal} too.
+\item Carrying $\alpha$ from one subtree into a sibling subtree when it was found \emph{below} the parent and never returned. Only values on the path from the root count.
+\end{itemize}
+
+\newpage
+\section{Lecture 7.7: Strategies and clusters}
+\begin{idea}
+Minimax and AlphaBeta search left to right, blindly. SSS* is a \textbf{best first} search through \emph{strategies}. It starts with a few \textbf{clusters}, each standing for many strategies. One leaf gives an \textbf{upper bound} on every strategy in its cluster. \src{76--80}
+\end{idea}
+\textbf{Link to the previous lectures.} Lecture 7.4 showed that the minimax value is the value of Max's best strategy. So instead of backing up values, we can look for that strategy.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Partial strategy & A plan with some parts still open & A strategy of which only some leaves are known \src{78}\\
+Cluster & All plans that share this leaf & The set of strategies that contain a given leaf \src{77}\\
+Solution space & Plans, not positions & SSS* searches among strategies \src{79}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Why one leaf bounds a whole cluster}
+A strategy is worth its \emph{smallest} leaf. If a strategy contains the leaf 15, its value cannot be more than 15. This holds for \emph{every} strategy containing that leaf. \src{77, T 13:16}
+
+This is Branch and Bound turned round (Week 5). There we minimised cost and used lower bounds. Here we maximise and use \textbf{upper} bounds. \src{T 13:16}
+
+\subsection{How many strategies are there? The lecturer's exercise}
+In the small binary tree, Max chooses once at the root and then once at each of the 2 Max nodes that Min may lead to. That is $2\times2\times2=\mathbf8$ strategies. \src{76} The lecturer asks for the general formula, for branching factor $b$ and depth $d$. \src{T 10:39}
+
+\textbf{Solution} \added. Inside one strategy, count the Max nodes where Max must choose. There is 1 at the root. Each choice leads to a Min node, and all its $b$ children are kept, so the next Max level has $b$ nodes, the next has $b^2$, and so on. With $d$ ply there are $m=\lceil d/2\rceil$ Max levels. At each such node there are $b$ choices, so
+\[\text{number of strategies}=b^{\,1+b+b^2+\cdots+b^{m-1}}=b^{\,(b^m-1)/(b-1)}.\]
+\textbf{Check:} $b=2$, $d=4$: $m=2$ and $2^{1+2}=8$. For $b=3$, $d=4$ it is $3^{4}=81$. For the large tree (3, 3, 2, 2) it is $3\times2^3=24$. I confirmed all three by code.
+
+\subsection{Building the initial clusters}
+\src{79, T 19:53} Start at the root and repeat until the horizon:
+\begin{itemize}
+\item at a \textbf{Max} level, take \textbf{all} children;
+\item at a \textbf{Min} level, take \textbf{one} child (we always take the leftmost).
+\end{itemize}
+\textbf{This is the reverse of building a strategy.}
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\toprule
+& \textbf{At Max} & \textbf{At Min} & \textbf{Purpose}\\\midrule
+Strategy for Max & one child & all children & one complete plan\\
+Initial clusters & all children & one child & cover \emph{every} plan\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Why all at Max?} For completeness: the best strategy might use any of Max's moves. \textbf{Why one at Min?} One leaf is enough for an upper bound. \src{T 19:53}
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[line width=2pt,ink] (7.60,0.00)--(3.80,-1.12);
+\draw[line width=2pt,ink] (3.80,-1.12)--(1.90,-2.24);
+\draw[line width=2pt,ink] (1.90,-2.24)--(0.95,-3.36);
+\draw[line width=2pt,ink] (0.95,-3.36)--(0.47,-4.48);
+\draw[black!70] (0.95,-3.36)--(1.42,-4.48);
+\draw[line width=2pt,ink] (1.90,-2.24)--(2.85,-3.36);
+\draw[line width=2pt,ink] (2.85,-3.36)--(2.38,-4.48);
+\draw[black!70] (2.85,-3.36)--(3.32,-4.48);
+\draw[black!70] (3.80,-1.12)--(5.70,-2.24);
+\draw[black!70] (5.70,-2.24)--(4.75,-3.36);
+\draw[black!70] (4.75,-3.36)--(4.27,-4.48);
+\draw[black!70] (4.75,-3.36)--(5.22,-4.48);
+\draw[black!70] (5.70,-2.24)--(6.65,-3.36);
+\draw[black!70] (6.65,-3.36)--(6.17,-4.48);
+\draw[black!70] (6.65,-3.36)--(7.12,-4.48);
+\draw[line width=2pt,ink] (7.60,0.00)--(11.40,-1.12);
+\draw[line width=2pt,ink] (11.40,-1.12)--(9.50,-2.24);
+\draw[line width=2pt,ink] (9.50,-2.24)--(8.55,-3.36);
+\draw[line width=2pt,ink] (8.55,-3.36)--(8.07,-4.48);
+\draw[black!70] (8.55,-3.36)--(9.03,-4.48);
+\draw[line width=2pt,ink] (9.50,-2.24)--(10.45,-3.36);
+\draw[line width=2pt,ink] (10.45,-3.36)--(9.97,-4.48);
+\draw[black!70] (10.45,-3.36)--(10.92,-4.48);
+\draw[black!70] (11.40,-1.12)--(13.30,-2.24);
+\draw[black!70] (13.30,-2.24)--(12.35,-3.36);
+\draw[black!70] (12.35,-3.36)--(11.88,-4.48);
+\draw[black!70] (12.35,-3.36)--(12.82,-4.48);
+\draw[black!70] (13.30,-2.24)--(14.25,-3.36);
+\draw[black!70] (14.25,-3.36)--(13.77,-4.48);
+\draw[black!70] (14.25,-3.36)--(14.72,-4.48);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.60,0.00){};
+\node[font=\tiny,anchor=south west,text=ink] at (7.80,0.10){A};
+\node[mn] at (3.80,-1.12){};
+\node[font=\tiny,anchor=south east,text=ink] at (3.60,-1.02){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.90,-2.24){};
+\node[font=\tiny,anchor=south east,text=ink] at (1.70,-2.14){A11};
+\node[mn] at (0.95,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (0.75,-3.26){A111};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (0.47,-4.48){21};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.42,-4.48){5};
+\node[mn] at (2.85,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (3.05,-3.26){A112};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (2.38,-4.48){15};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.32,-4.48){11};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.70,-2.24){};
+\node[font=\tiny,anchor=south west,text=ink] at (5.90,-2.14){A12};
+\node[mn] at (4.75,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (4.55,-3.26){A121};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.27,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.22,-4.48){8};
+\node[mn] at (6.65,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (6.85,-3.26){A122};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.17,-4.48){9};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.12,-4.48){13};
+\node[mn] at (11.40,-1.12){};
+\node[font=\tiny,anchor=south west,text=ink] at (11.60,-1.02){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.50,-2.24){};
+\node[font=\tiny,anchor=south east,text=ink] at (9.30,-2.14){A21};
+\node[mn] at (8.55,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (8.35,-3.26){A211};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (8.07,-4.48){5};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.03,-4.48){12};
+\node[mn] at (10.45,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (10.65,-3.26){A212};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (9.97,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (10.92,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.30,-2.24){};
+\node[font=\tiny,anchor=south west,text=ink] at (13.50,-2.14){A22};
+\node[mn] at (12.35,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (12.15,-3.26){A221};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.88,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (12.82,-4.48){14};
+\node[mn] at (14.25,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (14.45,-3.26){A222};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.77,-4.48){7};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (14.72,-4.48){10};
+\end{tikzpicture}\end{center}
+\src{80} The four shaded leaves, 21, 15, 5 and 13, are the clusters. Each covers two strategies, so together they cover all 8. The best cluster is \textbf{21}: its strategies could be worth as much as 21.
+\begin{warn}{Slips in this lecture}
+\begin{itemize}
+\item \textbf{T 13:16} says the strategies with leaf 15 ``cannot go \emph{below} 15''. It must be \textbf{above}: 15 is an upper bound, as the same passage says elsewhere.
+\item \textbf{T 05:44} links Max and Min levels with ``all'' and ``and'' in a confusing way. The clear version: a Max level is an \textbf{OR} (any one child) and a Min level is an \textbf{AND} (all children). This returns with AND-OR trees.
+\item \textbf{Slide 77} uses different values for the last few leaves than slides 76 and 80. It does not affect the point being made.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 7.8: SSS*, refining the best cluster}
+\begin{idea}
+Always refine the cluster with the \textbf{highest} upper bound, by looking at the next leaf that its strategies must contain. Its bound can only fall. If another cluster now looks better, switch to that. Stop when the best one is a complete strategy. \src{80--87}
+\end{idea}
+\textbf{Link to the previous lecture.} We have clusters with upper bounds. This is what to do with them.
+
+\subsection{Walking through the small tree}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Step} & \textbf{Best cluster} & \textbf{What happens}\\\midrule
+1 & 21 & See its sibling, 5. Min takes 5, so A111 is worth 5 \src{81}\\
+2 & 15 & See its sibling, 11. So A112 is worth 11. The cluster worth 5 beside it is dropped, since Max prefers 11. \textbf{A11 is solved: 11} \src{82}\\
+3 & 13 & See its sibling, 12. So A212 is worth 12. The other 5 is dropped. \textbf{A21 is solved: 12} \src{82}\\
+4 & 12 (A21) & It is a solved Max node, but Min at A2 may still prefer A22. \textbf{Solve A22, with upper bound 12} \src{83}\\
+5 & in A22 & New clusters: 13 and 7. Refine 13: its sibling is 14, so A221 is worth 13, and the 7 is dropped \src{84--85}\\
+6 & 12 (A2) & A22 is worth 13, which is not below 12. So Min keeps 12. \textbf{A2 is solved: 12} \src{86}\\
+7 & 12 (root) & The other branch is at most 11. \textbf{The root is solved: 12}\\\bottomrule
+\end{tabularx}\end{center}
+\src{T 01:52--11:38} It inspects 10 of the 16 leaves; AlphaBeta needed 13.
+
+\textbf{Why the bound of 12 in step 4?} Min already has 12 from A21. A value of 12 or more from A22 would be ignored, so there is no need to know it exactly. \src{T 08:20}
+
+\subsection{The strategy found}
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (7.60,0.00)--(3.80,-1.12);
+\draw[black!70] (3.80,-1.12)--(1.90,-2.24);
+\draw[black!70] (1.90,-2.24)--(0.95,-3.36);
+\draw[black!70] (0.95,-3.36)--(0.47,-4.48);
+\draw[black!70] (0.95,-3.36)--(1.42,-4.48);
+\draw[black!70] (1.90,-2.24)--(2.85,-3.36);
+\draw[black!70] (2.85,-3.36)--(2.38,-4.48);
+\draw[black!70] (2.85,-3.36)--(3.32,-4.48);
+\draw[black!70] (3.80,-1.12)--(5.70,-2.24);
+\draw[black!70] (5.70,-2.24)--(4.75,-3.36);
+\draw[black!70] (4.75,-3.36)--(4.27,-4.48);
+\draw[black!70] (4.75,-3.36)--(5.22,-4.48);
+\draw[black!70] (5.70,-2.24)--(6.65,-3.36);
+\draw[black!70] (6.65,-3.36)--(6.17,-4.48);
+\draw[black!70] (6.65,-3.36)--(7.12,-4.48);
+\draw[line width=2pt,ink] (7.60,0.00)--(11.40,-1.12);
+\draw[line width=2pt,ink] (11.40,-1.12)--(9.50,-2.24);
+\draw[black!70] (9.50,-2.24)--(8.55,-3.36);
+\draw[black!70] (8.55,-3.36)--(8.07,-4.48);
+\draw[black!70] (8.55,-3.36)--(9.03,-4.48);
+\draw[line width=2pt,ink] (9.50,-2.24)--(10.45,-3.36);
+\draw[line width=2pt,ink] (10.45,-3.36)--(9.97,-4.48);
+\draw[line width=2pt,ink] (10.45,-3.36)--(10.92,-4.48);
+\draw[line width=2pt,ink] (11.40,-1.12)--(13.30,-2.24);
+\draw[line width=2pt,ink] (13.30,-2.24)--(12.35,-3.36);
+\draw[line width=2pt,ink] (12.35,-3.36)--(11.88,-4.48);
+\draw[line width=2pt,ink] (12.35,-3.36)--(12.82,-4.48);
+\draw[black!70] (13.30,-2.24)--(14.25,-3.36);
+\draw[black!70] (14.25,-3.36)--(13.77,-4.48);
+\draw[black!70] (14.25,-3.36)--(14.72,-4.48);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.60,0.00){12};
+\node[font=\tiny,anchor=south west,text=ink] at (7.80,0.10){A};
+\node[mn] at (3.80,-1.12){};
+\node[font=\tiny,anchor=south east,text=ink] at (3.60,-1.02){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.90,-2.24){};
+\node[font=\tiny,anchor=south east,text=ink] at (1.70,-2.14){A11};
+\node[mn] at (0.95,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (0.75,-3.26){A111};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.47,-4.48){21};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.42,-4.48){5};
+\node[mn] at (2.85,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (3.05,-3.26){A112};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.38,-4.48){15};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.32,-4.48){11};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.70,-2.24){};
+\node[font=\tiny,anchor=south west,text=ink] at (5.90,-2.14){A12};
+\node[mn] at (4.75,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (4.55,-3.26){A121};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.27,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.22,-4.48){8};
+\node[mn] at (6.65,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (6.85,-3.26){A122};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.17,-4.48){9};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.12,-4.48){13};
+\node[mn] at (11.40,-1.12){12};
+\node[font=\tiny,anchor=south west,text=ink] at (11.60,-1.02){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.50,-2.24){12};
+\node[font=\tiny,anchor=south east,text=ink] at (9.30,-2.14){A21};
+\node[mn] at (8.55,-3.36){};
+\node[font=\tiny,anchor=south east,text=ink] at (8.35,-3.26){A211};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (8.07,-4.48){5};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.03,-4.48){12};
+\node[mn] at (10.45,-3.36){12};
+\node[font=\tiny,anchor=south west,text=ink] at (10.65,-3.26){A212};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.97,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (10.92,-4.48){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.30,-2.24){13};
+\node[font=\tiny,anchor=south west,text=ink] at (13.50,-2.14){A22};
+\node[mn] at (12.35,-3.36){13};
+\node[font=\tiny,anchor=south east,text=ink] at (12.15,-3.26){A221};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.88,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (12.82,-4.48){14};
+\node[mn] at (14.25,-3.36){};
+\node[font=\tiny,anchor=south west,text=ink] at (14.45,-3.26){A222};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.77,-4.48){7};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (14.72,-4.48){10};
+\end{tikzpicture}\end{center}
+\src{87} The thick lines are Max's best strategy: one move at each Max node, all moves at each Min node. Its leaves are 13, \textbf{12}, 13 and 14. Min drives the game to the smallest, 12, by the path A, A2, A21, A212, A2122.
+
+\newpage
+\section{Lecture 7.9: Algorithm SSS*}
+\begin{idea}
+The iterative version keeps a \textbf{priority queue} of triples (node, status, $h$), highest $h$ first. \textbf{LIVE} nodes are still to be worked on; \textbf{SOLVED} nodes have a known value. The search goes down the tree with live nodes and comes back up with solved ones, until the root itself is popped as solved. \src{88--95}
+\end{idea}
+\textbf{Link to the previous lecture.} The recursive call ``solve the sibling with a bound'' becomes one queue entry.
+
+\Needspace{25\baselineskip}
+\begin{algorithmic}[1]
+\Function{SSS*}{root}
+\State OPEN $\gets$ empty priority queue; \quad add (root, LIVE, $\infty$) to OPEN
+\Loop
+\State ($N$, status, $h$) $\gets$ pop the top element from OPEN
+\If{$N=$ root and status is SOLVED} \Return $h$ \EndIf
+\If{status is LIVE} \Comment{forward phase}
+\If{$N$ is a terminal node} \State add ($N$, SOLVED, $\min(h,\text{eval}(N))$) to OPEN
+\ElsIf{$N$ is a MAX node} \State add ($C$, LIVE, $h$) to OPEN for each child $C$ of $N$
+\ElsIf{$N$ is a MIN node} \State add (first child of $N$, LIVE, $h$) to OPEN
+\EndIf\EndIf
+\If{status is SOLVED} \Comment{backward phase}
+\State $P\gets$ parent($N$)
+\If{$N$ is a MAX node and $N$ is the last child} \State add ($P$, SOLVED, $h$) to OPEN
+\ElsIf{$N$ is a MAX node} \State add (next child of $P$, LIVE, $h$) to OPEN
+\ElsIf{$N$ is a MIN node} \State add ($P$, SOLVED, $h$) to OPEN; \quad remove all successors of $P$ from OPEN
+\EndIf\EndIf
+\EndLoop
+\EndFunction
+\end{algorithmic}
+\src{88--91} The line numbers differ a little from the slide, because I put short lines together.
+
+\subsection{The six cases, and why each is right}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{3.6cm}Y@{}}\toprule
+\textbf{Popped node} & \textbf{Action} & \textbf{Reason}\\\midrule
+LIVE, leaf & SOLVED with $\min(h,\fn{eval})$ & Values above the bound $h$ would be ignored by Min anyway\\
+LIVE, Max & add all children, LIVE & Any of Max's moves may be best\\
+LIVE, Min & add the first child, LIVE & One child gives an upper bound\\
+SOLVED Max, not last & add next sibling, LIVE, with bound $h$ & Min may have something lower among the siblings\\
+SOLVED Max, last & parent SOLVED & Min has seen all its options\\
+SOLVED Min & parent SOLVED; remove the parent's successors & See below\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why a solved Min node solves its Max parent at once} \src{T 09:31}. The node was at the \emph{head} of the queue, so every sibling's upper bound is no higher. Max wants the highest, and has it. The siblings need no more work, so they are removed.
+
+\textbf{Programming tip} \src{92}. Add a fourth field, \emph{player}, with the value Max or Min, so that you need not work it out from the depth.
+
+\needspace{16\baselineskip}
+\subsection{Trace on the small tree}
+\added{} When values are equal, I pop the entry added first, as the slides do for the initial clusters. Pops 1--9 are all LIVE with $h=\infty$. They go down through A, A1, A2, A11, A21 and the four Min nodes A111, A112, A211, A212. Pops 10--13 evaluate the four leaves 21, 15, 5 and 13.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cl>{\raggedright\arraybackslash}p{4.5cm}Y@{}}\toprule
+\textbf{Pop} & \textbf{Entry popped} & \textbf{Added (removed)} & \textbf{OPEN after}\\\midrule
+14 & A1111, SOLVED, 21 & A1112 live 21 & A1112 live 21, A1121 solved 15, A2121 solved 13, A2111 solved 5\\
+15 & A1112, LIVE, 21 & A1112 solved 5 & A1121 solved 15, A2121 solved 13, A2111 solved 5, A1112 solved 5\\
+16 & A1121, SOLVED, 15 & A1122 live 15 & A1122 live 15, A2121 solved 13, A2111 solved 5, A1112 solved 5\\
+17 & A1122, LIVE, 15 & A1122 solved 11 & A2121 solved 13, A1122 solved 11, A2111 solved 5, A1112 solved 5\\
+18 & A2121, SOLVED, 13 & A2122 live 13 & A2122 live 13, A1122 solved 11, A2111 solved 5, A1112 solved 5\\
+19 & A2122, LIVE, 13 & A2122 solved 12 & A2122 solved 12, A1122 solved 11, A2111 solved 5, A1112 solved 5\\
+20 & A2122, SOLVED, 12 & A212 solved 12 & A212 solved 12, A1122 solved 11, A2111 solved 5, A1112 solved 5\\
+21 & A212, SOLVED, 12 & A21 solved 12 (removes A2111) & A21 solved 12, A1122 solved 11, A1112 solved 5\\
+22 & A21, SOLVED, 12 & A22 live 12 & A22 live 12, A1122 solved 11, A1112 solved 5\\
+23 & A22, LIVE, 12 & A221, A222 live 12 & A221 live 12, A222 live 12, A1122 solved 11, A1112 solved 5\\
+24 & A221, LIVE, 12 & A2211 live 12 & A222 live 12, A2211 live 12, A1122 solved 11, A1112 solved 5\\
+25 & A222, LIVE, 12 & A2221 live 12 & A2211 live 12, A2221 live 12, A1122 solved 11, A1112 solved 5\\
+26 & A2211, LIVE, 12 & A2211 solved 12 & A2221 live 12, A2211 solved 12, A1122 solved 11, A1112 solved 5\\
+27 & A2221, LIVE, 12 & A2221 solved 7 & A2211 solved 12, A1122 solved 11, A2221 solved 7, A1112 solved 5\\
+28 & A2211, SOLVED, 12 & A2212 live 12 & A2212 live 12, A1122 solved 11, A2221 solved 7, A1112 solved 5\\
+29 & A2212, LIVE, 12 & A2212 solved 12 & A2212 solved 12, A1122 solved 11, A2221 solved 7, A1112 solved 5\\
+30 & A2212, SOLVED, 12 & A221 solved 12 & A221 solved 12, A1122 solved 11, A2221 solved 7, A1112 solved 5\\
+31 & A221, SOLVED, 12 & A22 solved 12 (removes A2221) & A22 solved 12, A1122 solved 11, A1112 solved 5\\
+32 & A22, SOLVED, 12 & A2 solved 12 & A2 solved 12, A1122 solved 11, A1112 solved 5\\
+33 & A2, SOLVED, 12 & A solved 12 (removes A1112, A1122) & A solved 12\\
+34 & A, SOLVED, 12 & \textbf{stop: the value is 12} & --\\
+\bottomrule\end{tabularx}\end{center}
+
+\subsection{Why the answer is right \texorpdfstring{\added}{[Added]}}
+\begin{enumerate}
+\item Every strategy is always covered by some entry on OPEN, except those removed because another is known to be at least as good.
+\item $h$ is an upper bound on every strategy that its entry covers.
+\item When the root is popped as SOLVED, its $h$ is the value of one complete strategy.
+\item Everything else had an upper bound no higher than this. So no strategy is better, and $h$ is the minimax value.
+\end{enumerate}
+
+\subsection{Cost \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Time:} exponential in the worst case, but usually fewer leaves than AlphaBeta. On 4000 random trees with 124,805 leaves in all, AlphaBeta inspected 74,988 and SSS* 72,970.
+\item \textbf{Space:} the queue holds up to about $b^{\lceil d/2\rceil}$ clusters, which is \textbf{exponential}. AlphaBeta needs only $O(bd)$. This is the price of a sense of direction, as with Best First against Depth First Search in Week 3.
+\item \textbf{Ties matter.} If ties go to the \emph{leftmost} node, SSS* never inspects a leaf that AlphaBeta skips. This held on all 4000 trees. With ``added first'', it sometimes does: on the small tree it looks at leaf 7, which AlphaBeta prunes.
+\end{itemize}
+
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+import heapq
+
+def sss_star(tree):
+    def at(path):                        # follow a path of child numbers
+        node = tree
+        for i in path:
+            node = node[i]
+        return node
+
+    count, seen = 0, []
+    open_ = [(-INF, 0, (), "LIVE")]      # (-h, order added, path, status)
+    def add(path, status, h):
+        nonlocal count
+        count += 1
+        heapq.heappush(open_, (-h, count, path, status))
+
+    while True:
+        neg, _, n, status = heapq.heappop(open_)
+        h, node, is_max = -neg, at(n), len(n) % 2 == 0
+        if n == () and status == "SOLVED":
+            return h, seen
+        if status == "LIVE":
+            if not isinstance(node, list):           # terminal node
+                seen.append(node)
+                add(n, "SOLVED", min(h, node))
+            elif is_max:                             # all children
+                for i in range(len(node)):
+                    add(n + (i,), "LIVE", h)
+            else:                                    # first child only
+                add(n + (0,), "LIVE", h)
+        else:
+            p, last = n[:-1], n[-1] == len(at(n[:-1])) - 1
+            if is_max and not last:                  # solve the next sibling
+                add(p + (n[-1] + 1,), "LIVE", h)
+            else:
+                if not is_max:                       # drop successors of p
+                    open_ = [e for e in open_ if e[2][:len(p)] != p]
+                    heapq.heapify(open_)
+                add(p, "SOLVED", h)
+
+value, seen = sss_star(small)            # small: from Lecture 7.6
+print(value, seen)   # 12 [21, 15, 5, 13, 5, 11, 12, 13, 7, 14]
+\end{lstlisting}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Popping the \emph{lowest} value, as in A*. Max wants the highest.
+\item Marking a Min node solved after its first child. All its Max children must be done.
+\item Forgetting $\min(h,\fn{eval})$ at the leaves. Without it, a sibling's value can go above the bound.
+\item Forgetting to remove the successors of $P$ when a Min node is solved.
+\end{itemize}
+
+\newpage
+\section{Lecture 7.10: SSS*, an example}
+\begin{idea}
+On a 36-leaf tree, SSS* inspects \textbf{18} leaves and AlphaBeta 25. SSS* jumps between parts of the tree, following the best bound. The lecture ends with the \textbf{horizon effect}: a finite search can miss a danger just out of sight. \src{95--113}
+\end{idea}
+\textbf{Link to the previous lecture.} The same algorithm, now on a larger tree.
+
+\subsection{The run}
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (7.80,0.00)--(2.60,-1.25);
+\draw[black!70] (2.60,-1.25)--(0.87,-2.50);
+\draw[black!70] (0.87,-2.50)--(0.43,-3.75);
+\draw[black!70] (0.43,-3.75)--(0.22,-5.00);
+\draw[black!70] (0.43,-3.75)--(0.65,-5.00);
+\draw[black!70] (0.87,-2.50)--(1.30,-3.75);
+\draw[black!70] (1.30,-3.75)--(1.08,-5.00);
+\draw[black!70] (1.30,-3.75)--(1.52,-5.00);
+\draw[black!70] (2.60,-1.25)--(2.60,-2.50);
+\draw[black!70] (2.60,-2.50)--(2.17,-3.75);
+\draw[dashed,black!40] (2.17,-3.75)--(1.95,-5.00);
+\draw[dashed,black!40] (2.17,-3.75)--(2.38,-5.00);
+\draw[black!70] (2.60,-2.50)--(3.03,-3.75);
+\draw[dashed,black!40] (3.03,-3.75)--(2.82,-5.00);
+\draw[dashed,black!40] (3.03,-3.75)--(3.25,-5.00);
+\draw[black!70] (2.60,-1.25)--(4.33,-2.50);
+\draw[black!70] (4.33,-2.50)--(3.90,-3.75);
+\draw[dashed,black!40] (3.90,-3.75)--(3.68,-5.00);
+\draw[dashed,black!40] (3.90,-3.75)--(4.12,-5.00);
+\draw[black!70] (4.33,-2.50)--(4.77,-3.75);
+\draw[dashed,black!40] (4.77,-3.75)--(4.55,-5.00);
+\draw[dashed,black!40] (4.77,-3.75)--(4.98,-5.00);
+\draw[black!70] (7.80,0.00)--(7.80,-1.25);
+\draw[black!70] (7.80,-1.25)--(6.07,-2.50);
+\draw[black!70] (6.07,-2.50)--(5.63,-3.75);
+\draw[black!70] (5.63,-3.75)--(5.42,-5.00);
+\draw[dashed,black!40] (5.63,-3.75)--(5.85,-5.00);
+\draw[black!70] (6.07,-2.50)--(6.50,-3.75);
+\draw[black!70] (6.50,-3.75)--(6.28,-5.00);
+\draw[black!70] (6.50,-3.75)--(6.72,-5.00);
+\draw[black!70] (7.80,-1.25)--(7.80,-2.50);
+\draw[black!70] (7.80,-2.50)--(7.37,-3.75);
+\draw[black!70] (7.37,-3.75)--(7.15,-5.00);
+\draw[dashed,black!40] (7.37,-3.75)--(7.58,-5.00);
+\draw[black!70] (7.80,-2.50)--(8.23,-3.75);
+\draw[black!70] (8.23,-3.75)--(8.02,-5.00);
+\draw[dashed,black!40] (8.23,-3.75)--(8.45,-5.00);
+\draw[black!70] (7.80,-1.25)--(9.53,-2.50);
+\draw[black!70] (9.53,-2.50)--(9.10,-3.75);
+\draw[dashed,black!40] (9.10,-3.75)--(8.88,-5.00);
+\draw[dashed,black!40] (9.10,-3.75)--(9.32,-5.00);
+\draw[black!70] (9.53,-2.50)--(9.97,-3.75);
+\draw[dashed,black!40] (9.97,-3.75)--(9.75,-5.00);
+\draw[dashed,black!40] (9.97,-3.75)--(10.18,-5.00);
+\draw[line width=2pt,ink] (7.80,0.00)--(13.00,-1.25);
+\draw[line width=2pt,ink] (13.00,-1.25)--(11.27,-2.50);
+\draw[line width=2pt,ink] (11.27,-2.50)--(10.83,-3.75);
+\draw[line width=2pt,ink] (10.83,-3.75)--(10.62,-5.00);
+\draw[line width=2pt,ink] (10.83,-3.75)--(11.05,-5.00);
+\draw[black!70] (11.27,-2.50)--(11.70,-3.75);
+\draw[black!70] (11.70,-3.75)--(11.48,-5.00);
+\draw[dashed,black!40] (11.70,-3.75)--(11.92,-5.00);
+\draw[line width=2pt,ink] (13.00,-1.25)--(13.00,-2.50);
+\draw[black!70] (13.00,-2.50)--(12.57,-3.75);
+\draw[black!70] (12.57,-3.75)--(12.35,-5.00);
+\draw[dashed,black!40] (12.57,-3.75)--(12.78,-5.00);
+\draw[line width=2pt,ink] (13.00,-2.50)--(13.43,-3.75);
+\draw[line width=2pt,ink] (13.43,-3.75)--(13.22,-5.00);
+\draw[line width=2pt,ink] (13.43,-3.75)--(13.65,-5.00);
+\draw[line width=2pt,ink] (13.00,-1.25)--(14.73,-2.50);
+\draw[black!70] (14.73,-2.50)--(14.30,-3.75);
+\draw[black!70] (14.30,-3.75)--(14.08,-5.00);
+\draw[dashed,black!40] (14.30,-3.75)--(14.52,-5.00);
+\draw[line width=2pt,ink] (14.73,-2.50)--(15.17,-3.75);
+\draw[line width=2pt,ink] (15.17,-3.75)--(14.95,-5.00);
+\draw[line width=2pt,ink] (15.17,-3.75)--(15.38,-5.00);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.80,0.00){};
+\node[font=\tiny,anchor=south west,text=ink] at (8.00,0.10){A};
+\node[mn] at (2.60,-1.25){};
+\node[font=\tiny,anchor=south east,text=ink] at (2.40,-1.15){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.87,-2.50){};
+\node[font=\tiny,anchor=south east,text=ink] at (0.67,-2.40){A11};
+\node[mn] at (0.43,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (0.22,-5.00){50};
+\node[font=\tiny,text=warnc] at (0.22,-5.34){1};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (0.65,-5.00){12};
+\node[font=\tiny,text=warnc] at (0.65,-5.34){10};
+\node[mn] at (1.30,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (1.08,-5.00){40};
+\node[font=\tiny,text=warnc] at (1.08,-5.34){2};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (1.52,-5.00){30};
+\node[font=\tiny,text=warnc] at (1.52,-5.34){12};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.60,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (2.80,-2.40){A12};
+\node[mn] at (2.17,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (1.95,-5.00){40};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (2.38,-5.00){60};
+\node[mn] at (3.03,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (2.82,-5.00){80};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (3.25,-5.00){90};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.33,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (4.53,-2.40){A13};
+\node[mn] at (3.90,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (3.68,-5.00){70};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (4.12,-5.00){25};
+\node[mn] at (4.77,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (4.55,-5.00){20};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (4.98,-5.00){60};
+\node[mn] at (7.80,-1.25){};
+\node[font=\tiny,anchor=south west,text=ink] at (8.00,-1.15){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.07,-2.50){};
+\node[font=\tiny,anchor=south east,text=ink] at (5.87,-2.40){A21};
+\node[mn] at (5.63,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (5.42,-5.00){55};
+\node[font=\tiny,text=warnc] at (5.42,-5.34){3};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (5.85,-5.00){25};
+\node[mn] at (6.50,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (6.28,-5.00){60};
+\node[font=\tiny,text=warnc] at (6.28,-5.34){4};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (6.72,-5.00){57};
+\node[font=\tiny,text=warnc] at (6.72,-5.34){7};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.80,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (8.00,-2.40){A22};
+\node[mn] at (7.37,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (7.15,-5.00){17};
+\node[font=\tiny,text=warnc] at (7.15,-5.34){8};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (7.58,-5.00){13};
+\node[mn] at (8.23,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (8.02,-5.00){15};
+\node[font=\tiny,text=warnc] at (8.02,-5.34){9};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (8.45,-5.00){70};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.53,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (9.73,-2.40){A23};
+\node[mn] at (9.10,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (8.88,-5.00){75};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (9.32,-5.00){80};
+\node[mn] at (9.97,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (9.75,-5.00){77};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (10.18,-5.00){88};
+\node[mn] at (13.00,-1.25){};
+\node[font=\tiny,anchor=south west,text=ink] at (13.20,-1.15){A3};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.27,-2.50){};
+\node[font=\tiny,anchor=south east,text=ink] at (11.07,-2.40){A31};
+\node[mn] at (10.83,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (10.62,-5.00){45};
+\node[font=\tiny,text=warnc] at (10.62,-5.34){5};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (11.05,-5.00){35};
+\node[font=\tiny,text=warnc] at (11.05,-5.34){11};
+\node[mn] at (11.70,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (11.48,-5.00){20};
+\node[font=\tiny,text=warnc] at (11.48,-5.34){6};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (11.92,-5.00){80};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.00,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (13.20,-2.40){A32};
+\node[mn] at (12.57,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (12.35,-5.00){25};
+\node[font=\tiny,text=warnc] at (12.35,-5.34){13};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (12.78,-5.00){60};
+\node[mn] at (13.43,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (13.22,-5.00){32};
+\node[font=\tiny,text=warnc] at (13.22,-5.34){14};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (13.65,-5.00){33};
+\node[font=\tiny,text=warnc] at (13.65,-5.34){15};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (14.73,-2.50){};
+\node[font=\tiny,anchor=south west,text=ink] at (14.93,-2.40){A33};
+\node[mn] at (14.30,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (14.08,-5.00){28};
+\node[font=\tiny,text=warnc] at (14.08,-5.34){16};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny,fill=black!14,text=black!45,draw=black!35] at (14.52,-5.00){99};
+\node[mn] at (15.17,-3.75){};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (14.95,-5.00){40};
+\node[font=\tiny,text=warnc] at (14.95,-5.34){17};
+\node[mx,minimum width=0.37cm,minimum height=0.36cm,font=\tiny] at (15.38,-5.00){38};
+\node[font=\tiny,text=warnc] at (15.38,-5.34){18};
+\end{tikzpicture}\end{center}
+\src{95--109} The numbers below the leaves give the order in which SSS* inspects them. Grey leaves are never inspected. Thick lines show the best strategy.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Leaf no.} & \textbf{Value} & \textbf{What it leads to}\\\midrule
+1--6 & 50, 40, 55, 60, 45, 20 & The initial clusters. 60 is best \src{95}\\
+7 & 57 & A212 is 57, so A21 is solved: 57. The cluster 55 is removed \src{96}\\
+8, 9 & 17, 15 & A22 is tried with bound 57. Its clusters are poor, so switch to 50 \src{97--99}\\
+10 & 12 & The 50 falls to 12. Now 45 is best \src{100}\\
+11 & 35 & A311 is worth 35. Now 40 is best \src{101}\\
+12 & 30 & The 40 falls to 30. Now 35 is best, so A31 is solved: 35 \src{101--102}\\
+13, 14 & 25, 32 & A32 is tried with bound 35. Refine 32 \src{103}\\
+15 & 33 & A322 stays 32, so A32 is solved: 32 \src{104}\\
+16, 17 & 28, 40 & A33 is tried with bound 32. The 40 is stored as $\min(32,40)=32$ \src{105}\\
+18 & 38 & Also stored as 32. A33 is solved: 32, and it is the last child \src{106--107}\\
+-- & \textbf{32} & A3 is solved, and then the root. The minimax value is \textbf{32} \src{108}\\\bottomrule
+\end{tabularx}\end{center}
+At the end, the bounds left elsewhere are 30, 17, 15 and 12. None can beat 32.
+
+\textbf{Why slides 106 and 107 show both 38 and 32.} The true value of A33 is 38. The slides keep 38 in the picture to make the tree easier to follow, but the real algorithm stores 32, because of the bound. Min prefers the 32 from A32 either way. \src{T 12:50--13:43}
+
+\needspace{9\baselineskip}
+\subsection{Exercise 1: change the leaves that SSS* never saw}
+\src{T 16:28} ``Fill in any values in the grey nodes. The minimax value will not change.''
+
+\textbf{Solution} \added. The leaves already seen settle the answer:
+\begin{itemize}
+\item \textbf{Max can get 32.} Every leaf of the thick strategy has been seen, and the smallest is 32.
+\item \textbf{A1 is at most 30.} A11 is worth 30, and Min can choose it.
+\item \textbf{A2 is at most 17.} Under A22, one Min node has a 17 and the other a 15, so A22 is at most 17.
+\item \textbf{A3 is at most 32.} Under A32, A322 is 32, and A321 is at most 25 because of its leaf 25.
+\end{itemize}
+A new value in a grey leaf cannot break any of these four statements. I tested this by filling the grey leaves with random values from $-999$ to 999, 20,000 times. The value was 32 every time.
+
+\subsection{Exercise 2: change one leaf from 15 to 60}
+\src{110--111, T 19:01--19:45} Change the leaf A2221 (inspected ninth) from 15 to 60.
+
+\textbf{Solution.} Now, when A22 is tried with bound 57, one of its clusters keeps the full bound, $\min(57,60)=57$. That still beats 50, so SSS* \textbf{never leaves} the middle subtree. A22 is solved at 57, then A23 too, and the root is worth \textbf{57}.
+
+\added{} My run inspects 14 leaves (12 if ties go to the leftmost node); AlphaBeta needs 20. Slide 111 also shows the leaf 25 under A211 as seen. The algorithm does not look at it, because the cluster 55 is removed once A212 is solved.
+
+\subsection{SSS* and AlphaBeta compared}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{AlphaBeta} & \textbf{SSS*}\\\midrule
+Kind of search & Depth first, left to right & Best first, by upper bound\\
+Sense of direction & No & Yes\\
+Depends on move order & Strongly & Much less\\
+Leaves on the large tree & 25 & 18\\
+Space \added & linear & exponential\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{The horizon effect}
+\src{112, T 20:26} In one branch, search sees that Min will capture Max's queen, so Max avoids it. In another branch, two pointless moves come first, such as a knight going out and back. They push the \emph{same} capture beyond the horizon. Search sees no danger there and may choose it.
+
+\textbf{A remedy: secondary search} \src{113, T 22:44}. Before making the chosen move, search a little further below the leaf it leads to. If the value changes a lot, say from 50 to $-12$, do not trust the move.
+
+\newpage
+\section{Lecture 7.11: Game programs demo}
+\begin{idea}
+Minimax, AlphaBeta and SSS* run on the same random trees. All three find the \textbf{same value}. Minimax explores everything, AlphaBeta less, and SSS* the least.
+\end{idea}
+\textbf{Link to the previous lectures.} It shows all three algorithms side by side. There are no slides.
+\begin{itemize}
+\item On the second tree, all three found the value 59, from the same leaf. \src{T 6:00}
+\item AlphaBeta does more pruning towards the end of the tree, once it has good bounds. \src{T 4:26}
+\item \textbf{Why pruning matters:} the time saved can be spent on looking deeper. \src{T 6:00}
+\end{itemize}
+\textbf{Try it yourself.} The Week 7 app, \texttt{game\_tree\_stepper.html}, runs the three algorithms on both course trees, or on your own.
+
+\newpage
+\section{Week 7: comparing the algorithms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+& \textbf{Minimax} & \textbf{AlphaBeta} & \textbf{SSS*}\\\midrule
+Search & Depth first & Depth first with cutoffs & Best first over strategies\\
+Keeps & one value per node on the path & $\alpha$ and $\beta$ & a priority queue of (node, status, $h$)\\
+Correct value? & Yes & Yes, the same & Yes, the same\\
+Leaves, worst case \added & $b^d$ & $b^d$ & $b^d$\\
+Leaves, best case \added & $b^d$ & $b^{\lceil d/2\rceil}+b^{\lfloor d/2\rfloor}-1$ & the same as AlphaBeta\\
+Space \added & $O(bd)$ & $O(bd)$ & $O(b^{\lceil d/2\rceil})$\\
+Small tree (16) & 16 & 13 & 10\\
+Large tree (36) & 36 & 25 (slide: 26) & 18\\
+Use it when \added & the tree is tiny & memory is limited, and moves can be ordered well & memory is plentiful\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Easy to mix up} & \textbf{At Max nodes} & \textbf{At Min nodes}\\\midrule
+Minimax backup & largest child & smallest child\\
+Strategy for Max & one child & all children\\
+Initial clusters of SSS* & all children & one child\\
+Bound kept & $\alpha$, a lower bound & $\beta$, an upper bound\\
+Cutoff that can happen here & beta & alpha\\\bottomrule
+\end{tabular}\end{center}
+
+\newpage
+\section{Week 7: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Game theory.} Nash equilibrium: nobody gains by changing \emph{alone}. Prisoner's dilemma: $T>R>P>S$, so both defect, although cooperating is better for both.
+
+\textbf{Types.} Zero, positive or negative sum; two or more players; incomplete information or chance. \textbf{Board games:} two person, zero sum, complete information, alternate moves, deterministic.
+
+\textbf{Game tree.} Max: largest child. Min: smallest child. A path is a game. Chess has about $35^{80}\approx10^{120}$ games, so search $k$ ply, use \fn{eval} at the horizon, move, and repeat.
+
+\textbf{Strategy for Max.} One branch at Max, all at Min. Value = \emph{smallest} leaf. The best strategy's value = minimax value. Number of strategies: $b^{(b^m-1)/(b-1)}$, with $m=\lceil d/2\rceil$.
+
+\textbf{Evaluation.} Material and position. Tic-tac-toe: open lines for Max minus open lines for Min. Chess weights: Q 9, R 5, B and N 3, P 1. Problems: zugzwang, poisoned rook, horizon effect (use a secondary search).
+
+\textbf{AlphaBeta}
+\begin{itemize}
+\item $\alpha$: best for Max so far, only rises. $\beta$: best for Min so far, only falls. Start at $(-\infty,\infty)$ and pass \emph{down}.
+\item Stop when $\alpha\ge\beta$. Alpha cutoff at a Min node; beta cutoff at a Max node.
+\item Same value as Minimax. Best moves first gives most pruning, about double the depth.
+\end{itemize}
+\textbf{SSS*} (Stockman, 1979)
+\begin{itemize}
+\item Initial clusters: all at Max, one at Min. Each leaf is an upper bound on its cluster.
+\item Queue of (node, LIVE or SOLVED, $h$), highest $h$ first. Start with (root, LIVE, $\infty$).
+\item \textbf{LIVE:} leaf $\to$ SOLVED with $\min(h,\fn{eval})$; Max $\to$ all children; Min $\to$ first child.
+\item \textbf{SOLVED:} Max with a sibling left $\to$ next sibling LIVE with bound $h$; last Max $\to$ parent SOLVED; Min $\to$ parent SOLVED, and remove the parent's successors.
+\item Stop when the root is popped as SOLVED.
+\end{itemize}
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item mixing up a strategy (one at Max) with the clusters (all at Max);
+\item calling the cutoff at a Min node a beta cutoff;
+\item forgetting that the course prunes when $\alpha=\beta$ too.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} Two friends choose a film (F) or a match (M). Payoffs are (Asha, Ravi): both F $(2,1)$, both M $(1,2)$, and otherwise $(0,0)$. Find every Nash equilibrium in which each picks one fixed option.
+\item \textbf{(Easy)} Classify each by total payoff and by uncertainty: (a) tic-tac-toe; (b) poker, counting the money won and lost; (c) snakes and ladders with one winner and one loser.
+\item \textbf{(Easy)} The root is Max, and its three Min children have leaves (4, 9), (7, 6) and (2, 8). Find the minimax value, list Max's strategies with their values, and check that the two agree.
+\item \textbf{(Easy)} How many strategies does Max have, and how many initial clusters does SSS* form, for (a) $b=3$, $d=4$; (b) $b=2$, $d=6$?
+\item \textbf{(Medium)} In tic-tac-toe, Max opens in the \emph{centre}. Use the lecture's evaluation function to find the value of this move by 2-ply search. Compare it with opening in the corner.
+\item \textbf{(Medium)} Run AlphaBeta on a binary tree of depth 3 (Max, Min, Max, then leaves) with leaves 5, 3, 8, 6, 2, 4, 9, 1. Show $(\alpha,\beta)$ at each inner node, and name each cutoff.
+\item \textbf{(Medium)} In question 6, swap the leaf pairs so that the order is 8, 6, 5, 3, 2, 4, 9, 1. How many leaves does AlphaBeta inspect now? Explain the difference.
+\item \textbf{(Medium)} Run SSS* on the tree of question 3. Show every entry popped.
+\item \textbf{(Exam)} A binary tree of depth 4, with Max at the root, has these leaves from left to right: 11, 2, 10, 24, 20, 14, 13, 25, 29, 27, 19, 3, 8, 4, 26, 17. (a) Find the minimax value. (b) Which leaves does AlphaBeta skip? (c) List the leaves that SSS* inspects, in order. (d) Give the best strategy.
+\item \textbf{(Exam)} True or false? Give a reason. (a) AlphaBeta may return a different move value from Minimax at the root. (b) The value of a strategy for Max is its largest leaf. (c) In SSS*, when a solved Min node is popped, its siblings can be ignored. (d) Searching deeper always gets rid of the horizon effect. (e) A Nash equilibrium is always the best joint outcome.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and values by running code.
+
+\textbf{1.} \textbf{(F, F)} and \textbf{(M, M)}. At (F, F), if Asha alone switches she gets 0 instead of 2, and Ravi gets 0 instead of 1. The same check works at (M, M). At (F, M) and (M, F) both have 0, and either gains by switching. A game can have more than one equilibrium.
+
+\textbf{2.} (a) Zero sum, no uncertainty. (b) Zero sum among the players; both kinds of uncertainty: hidden cards, and a random deal. (c) Zero sum; stochastic, with nothing hidden.
+
+\textbf{3.} The Min nodes are worth 4, 6 and 2, so the minimax value is \textbf{6}. There are three strategies, one for each first move, worth $\min(4,9)=4$, $\min(7,6)=6$ and $\min(2,8)=2$. The best is 6, as it should be.
+
+\textbf{4.} (a) $m=2$: $3^{1+3}=\mathbf{81}$ strategies, and $3^2=\mathbf9$ clusters. (b) $m=3$: $2^{1+2+4}=\mathbf{128}$ strategies, and $2^3=\mathbf8$ clusters. A cluster is formed for each way of choosing at the $m$ Max levels, with one child at Min.
+
+\textbf{5.} A mark in the centre lies on 4 lines, so Min has $8-4=4$ open lines. Min can reply in a corner (on 3 lines), leaving Max 5: $5-4=1$. Or on an edge (on 2 lines), leaving Max 6: $6-4=2$. Min takes the smaller, so the centre is worth $\mathbf{1}$. The corner is worth $-1$, so by this measure the centre is the better opening.
+
+\textbf{6.} Call the root A.
+\begin{center}\small\begin{tabular}{@{}llcccl@{}}\toprule
+\textbf{Node} & \textbf{Player} & $(\alpha,\beta)$ \textbf{received} & \textbf{Children returned} & $(\alpha,\beta)$ \textbf{at the end} & \textbf{Returns}\\\midrule
+A11 & Max & ($-\infty$, $\infty$) & 5, 3 & (5, $\infty$) & \textbf{5}\\
+A12 & Max & ($-\infty$, 5) & 8 (A122 skipped) & (8, 5) & \textbf{5}, beta cutoff\\
+A1 & Min & ($-\infty$, $\infty$) & 5, 5 & ($-\infty$, 5) & \textbf{5}\\
+A21 & Max & (5, $\infty$) & 2, 4 & (5, $\infty$) & \textbf{5}\\
+A2 & Min & (5, $\infty$) & 5 (A22 skipped) & (5, 5) & \textbf{5}, alpha cutoff\\
+A & Max & ($-\infty$, $\infty$) & 5, 5 & (5, $\infty$) & \textbf{5}\\
+\bottomrule\end{tabular}\end{center}
+\textbf{Beta cutoff at A12:} Max can get 8 there, but Min already has 5. Leaf 6 is skipped. \textbf{Alpha cutoff at A2:} A21 is worth 4 to Max, and Max already has 5 at the root. So A22 (leaves 9 and 1) is skipped. The value is \textbf{5}, with \textbf{5 of 8} leaves inspected: 5, 3, 8, 2, 4.
+
+\textbf{7.} \textbf{6} leaves: 8, 6, 5, 3, 2, 4. The value is still 5. Now the pair (8, 6) comes first, so $\beta=8$ when (5, 3) is searched. The leaf 5 does not reach 8, so there is no cutoff there. Min's better move, (5, 3), should come first. In question 6 it did, and 5 leaves is the best possible: $2^2+2^1-1=5$.
+
+\textbf{8.} The leaves here are Max nodes, since they are at depth 2.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cl>{\raggedright\arraybackslash}p{4.5cm}Y@{}}\toprule
+\textbf{Pop} & \textbf{Entry popped} & \textbf{Added (removed)} & \textbf{OPEN after}\\\midrule
+1 & A, LIVE, $\infty$ & A1, A2, A3 live $\infty$ & A1 live $\infty$, A2 live $\infty$, A3 live $\infty$\\
+2 & A1, LIVE, $\infty$ & A11 live $\infty$ & A2 live $\infty$, A3 live $\infty$, A11 live $\infty$\\
+3 & A2, LIVE, $\infty$ & A21 live $\infty$ & A3 live $\infty$, A11 live $\infty$, A21 live $\infty$\\
+4 & A3, LIVE, $\infty$ & A31 live $\infty$ & A11 live $\infty$, A21 live $\infty$, A31 live $\infty$\\
+5 & A11, LIVE, $\infty$ & A11 solved 4 & A21 live $\infty$, A31 live $\infty$, A11 solved 4\\
+6 & A21, LIVE, $\infty$ & A21 solved 7 & A31 live $\infty$, A21 solved 7, A11 solved 4\\
+7 & A31, LIVE, $\infty$ & A31 solved 2 & A21 solved 7, A11 solved 4, A31 solved 2\\
+8 & A21, SOLVED, 7 & A22 live 7 & A22 live 7, A11 solved 4, A31 solved 2\\
+9 & A22, LIVE, 7 & A22 solved 6 & A22 solved 6, A11 solved 4, A31 solved 2\\
+10 & A22, SOLVED, 6 & A2 solved 6 & A2 solved 6, A11 solved 4, A31 solved 2\\
+11 & A2, SOLVED, 6 & A solved 6 (removes A11, A31) & A solved 6\\
+12 & A, SOLVED, 6 & \textbf{stop: the value is 6} & --\\
+\bottomrule\end{tabularx}\end{center}
+The value is \textbf{6}, with 4 of 6 leaves inspected: 4, 7, 2, 6. Compare pop 8 with the ``SOLVED Max, not last'' case, and pop 11 with the ``SOLVED Min'' case.
+
+\textbf{9.}
+(a) The minimax value is \textbf{17}:
+\begin{center}\begin{tikzpicture}[mx/.style={draw=black!75,rectangle,inner sep=0pt,fill=white},mn/.style={draw=black!75,circle,inner sep=0pt,fill=white,minimum size=0.58cm,font=\footnotesize}]
+\draw[black!70] (7.60,0.00)--(3.80,-1.12);
+\draw[black!70] (3.80,-1.12)--(1.90,-2.24);
+\draw[black!70] (1.90,-2.24)--(0.95,-3.36);
+\draw[black!70] (0.95,-3.36)--(0.47,-4.48);
+\draw[black!70] (0.95,-3.36)--(1.42,-4.48);
+\draw[black!70] (1.90,-2.24)--(2.85,-3.36);
+\draw[black!70] (2.85,-3.36)--(2.38,-4.48);
+\draw[black!70] (2.85,-3.36)--(3.32,-4.48);
+\draw[black!70] (3.80,-1.12)--(5.70,-2.24);
+\draw[black!70] (5.70,-2.24)--(4.75,-3.36);
+\draw[black!70] (4.75,-3.36)--(4.27,-4.48);
+\draw[black!70] (4.75,-3.36)--(5.22,-4.48);
+\draw[black!70] (5.70,-2.24)--(6.65,-3.36);
+\draw[black!70] (6.65,-3.36)--(6.17,-4.48);
+\draw[black!70] (6.65,-3.36)--(7.12,-4.48);
+\draw[line width=2pt,ink] (7.60,0.00)--(11.40,-1.12);
+\draw[line width=2pt,ink] (11.40,-1.12)--(9.50,-2.24);
+\draw[line width=2pt,ink] (9.50,-2.24)--(8.55,-3.36);
+\draw[line width=2pt,ink] (8.55,-3.36)--(8.07,-4.48);
+\draw[line width=2pt,ink] (8.55,-3.36)--(9.03,-4.48);
+\draw[black!70] (9.50,-2.24)--(10.45,-3.36);
+\draw[black!70] (10.45,-3.36)--(9.97,-4.48);
+\draw[black!70] (10.45,-3.36)--(10.92,-4.48);
+\draw[line width=2pt,ink] (11.40,-1.12)--(13.30,-2.24);
+\draw[black!70] (13.30,-2.24)--(12.35,-3.36);
+\draw[black!70] (12.35,-3.36)--(11.88,-4.48);
+\draw[black!70] (12.35,-3.36)--(12.82,-4.48);
+\draw[line width=2pt,ink] (13.30,-2.24)--(14.25,-3.36);
+\draw[line width=2pt,ink] (14.25,-3.36)--(13.77,-4.48);
+\draw[line width=2pt,ink] (14.25,-3.36)--(14.72,-4.48);
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.60,0.00){17};
+\node[font=\tiny,anchor=south west,text=ink] at (7.80,0.10){A};
+\node[mn] at (3.80,-1.12){10};
+\node[font=\tiny,anchor=south east,text=ink] at (3.60,-1.02){A1};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.90,-2.24){10};
+\node[font=\tiny,anchor=south east,text=ink] at (1.70,-2.14){A11};
+\node[mn] at (0.95,-3.36){2};
+\node[font=\tiny,anchor=south east,text=ink] at (0.75,-3.26){A111};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (0.47,-4.48){11};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (1.42,-4.48){2};
+\node[mn] at (2.85,-3.36){10};
+\node[font=\tiny,anchor=south west,text=ink] at (3.05,-3.26){A112};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (2.38,-4.48){10};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (3.32,-4.48){24};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.70,-2.24){14};
+\node[font=\tiny,anchor=south west,text=ink] at (5.90,-2.14){A12};
+\node[mn] at (4.75,-3.36){14};
+\node[font=\tiny,anchor=south east,text=ink] at (4.55,-3.26){A121};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (4.27,-4.48){20};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (5.22,-4.48){14};
+\node[mn] at (6.65,-3.36){13};
+\node[font=\tiny,anchor=south west,text=ink] at (6.85,-3.26){A122};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (6.17,-4.48){13};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (7.12,-4.48){25};
+\node[mn] at (11.40,-1.12){17};
+\node[font=\tiny,anchor=south west,text=ink] at (11.60,-1.02){A2};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.50,-2.24){27};
+\node[font=\tiny,anchor=south east,text=ink] at (9.30,-2.14){A21};
+\node[mn] at (8.55,-3.36){27};
+\node[font=\tiny,anchor=south east,text=ink] at (8.35,-3.26){A211};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (8.07,-4.48){29};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.03,-4.48){27};
+\node[mn] at (10.45,-3.36){3};
+\node[font=\tiny,anchor=south west,text=ink] at (10.65,-3.26){A212};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (9.97,-4.48){19};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (10.92,-4.48){3};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.30,-2.24){17};
+\node[font=\tiny,anchor=south west,text=ink] at (13.50,-2.14){A22};
+\node[mn] at (12.35,-3.36){4};
+\node[font=\tiny,anchor=south east,text=ink] at (12.15,-3.26){A221};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (11.88,-4.48){8};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (12.82,-4.48){4};
+\node[mn] at (14.25,-3.36){17};
+\node[font=\tiny,anchor=south west,text=ink] at (14.45,-3.26){A222};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize] at (13.77,-4.48){26};
+\node[mx,minimum width=0.6cm,minimum height=0.5cm,font=\footnotesize,fill=warnc!25] at (14.72,-4.48){17};
+\end{tikzpicture}\end{center}(b) AlphaBeta skips 13 (A1221), 25 (A1222), 3 (A2122), 4 (A2212) and inspects 12 leaves. The run is:
+\begin{center}\small\begin{tabular}{@{}llcccl@{}}\toprule
+\textbf{Node} & \textbf{Player} & $(\alpha,\beta)$ \textbf{received} & \textbf{Children returned} & $(\alpha,\beta)$ \textbf{at the end} & \textbf{Returns}\\\midrule
+A111 & Min & ($-\infty$, $\infty$) & 11, 2 & ($-\infty$, 2) & \textbf{2}\\
+A112 & Min & (2, $\infty$) & 10, 24 & (2, 10) & \textbf{10}\\
+A11 & Max & ($-\infty$, $\infty$) & 2, 10 & (10, $\infty$) & \textbf{10}\\
+A121 & Min & ($-\infty$, 10) & 20, 14 & ($-\infty$, 10) & \textbf{10}\\
+A12 & Max & ($-\infty$, 10) & 10 (A122 skipped) & (10, 10) & \textbf{10}, beta cutoff\\
+A1 & Min & ($-\infty$, $\infty$) & 10, 10 & ($-\infty$, 10) & \textbf{10}\\
+A211 & Min & (10, $\infty$) & 29, 27 & (10, 27) & \textbf{27}\\
+A212 & Min & (27, $\infty$) & 19 (A2122 skipped) & (27, 19) & \textbf{27}, alpha cutoff\\
+A21 & Max & (10, $\infty$) & 27, 27 & (27, $\infty$) & \textbf{27}\\
+A221 & Min & (10, 27) & 8 (A2212 skipped) & (10, 8) & \textbf{10}, alpha cutoff\\
+A222 & Min & (10, 27) & 26, 17 & (10, 17) & \textbf{17}\\
+A22 & Max & (10, 27) & 10, 17 & (17, 27) & \textbf{17}\\
+A2 & Min & (10, $\infty$) & 27, 17 & (10, 17) & \textbf{17}\\
+A & Max & ($-\infty$, $\infty$) & 10, 17 & (17, $\infty$) & \textbf{17}\\
+\bottomrule\end{tabular}\end{center}(c) SSS* inspects 8 leaves, in this order: \textbf{11, 10, 29, 19, 27, 8, 26, 17}. The first four are the initial clusters. After that, each new leaf is a sibling of the best cluster, or starts new clusters below the next Max sibling.
+
+(d) The thick lines show the best strategy. Its leaves are 29, 27, 26, 17, and the smallest is 17. The game played is A, A2, A22, A222, A2222.
+
+\textbf{10.} (a) \textbf{False.} Cutoffs only skip nodes that cannot influence the root, so the root's value is the same.
+
+(b) \textbf{False.} Max's choices are fixed in a strategy, so Min chooses, and picks the \emph{smallest} leaf.
+
+(c) \textbf{True.} It was at the head of the queue, so its siblings' upper bounds are no higher. Their Max parent cannot do better with them.
+
+(d) \textbf{False.} It moves the horizon, but something can always lie just beyond the new one. A secondary search below the chosen leaf reduces the risk but does not remove it.
+
+(e) \textbf{False.} In the prisoner's dilemma the equilibrium gives $(-2,-2)$, while $(-1,-1)$ is better for both.
+
+\end{document}

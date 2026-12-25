@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Game tree stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:820px}#pic.wide{min-width:1100px}#pic .leaf{cursor:pointer}.list b.live{border-style:dashed}#src{min-height:110px}.scroll.tall{max-height:380px;overflow:auto}
+</style></head><body><main>
+<h1>Game tree stepper</h1>
+<div class="bar"><label>Algorithm<select id="alg"><option value="ab">AlphaBeta</option><option value="mm">Minimax</option><option value="ss">SSS*</option></select></label>
+<label id="ldir">Search order<select id="dir"><option value="0">Left to right</option><option value="1">Right to left</option></select></label>
+<label id="ltie">When values tie, pop<select id="tie"><option value="0">the entry added first (as on the slides)</option><option value="1">the leftmost node</option></select></label>
+<label>Example<select id="ex"></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="cyc"></button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<section class="panel gap"><h2 id="th"></h2><div class="scroll"><svg id="pic" role="img" aria-label="Game tree"></svg></div><p class="mute" id="key"></p></section>
+<div class="two">
+<section class="panel"><h2 id="oh"></h2><div id="open"></div><h2 id="ch" style="margin-top:14px">Leaves inspected, in order</h2><div id="closed" class="list"></div></section>
+<section class="panel"><h2>Trace</h2><div class="scroll tall"><table id="trace"></table></div></section></div>
+<section class="panel gap"><h2>All algorithms on this tree</h2><div class="scroll"><table id="cmp"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the tree</h2>
+<label>First line: number of children at each level. Second line: leaf values, left to right. For an uneven tree, write nested lists such as [[3,5],[2,[1,4]]]. Select a leaf in the picture to jump to its value here.<textarea id="src" spellcheck="false"></textarea></label><button id="apply">Use this tree</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+const INF=Infinity,sv=v=>v==INF?'∞':v==-INF?'−∞':String(v).replace('-','−');
+function parse(t){t=t.trim();let r;
+  if(t[0]=='['){try{r=JSON.parse(t)}catch(e){throw Error('The nested list is not complete. Check the brackets and commas.')}}
+  else{const L=t.split('\n').map(l=>l.trim()).filter(Boolean),num=l=>(l||'').split(/[\s,]+/).filter(Boolean).map(Number),b=num(L[0]),v=num(L.slice(1).join(' ')),n=b.reduce((a,x)=>a*x,1);
+    if(!b.length||b.some(x=>!(x>=1&&x%1==0)))throw Error('The first line needs whole numbers, such as 2 2 2 2');
+    if(v.some(isNaN))throw Error('The leaf values must all be numbers');
+    if(v.length!=n)throw Error(`The first line needs ${n} leaves, but there are ${v.length}`);
+    let i=0;const f=d=>d==b.length?v[i++]:Array.from({length:b[d]},()=>f(d+1));r=f(0)}
+  let k=0;(function c(x){if(Array.isArray(x)){if(!x.length||x.length>9)throw Error('Every inner node needs between 1 and 9 children');x.forEach(c)}else{if(typeof x!='number')throw Error('Every leaf must be a number');k++}})(r);
+  if(!Array.isArray(r))throw Error('The root needs at least one child');if(k>120)throw Error('Please use at most 120 leaves');return r}
+// Names: root is A. Its children are A1, A2, ... and theirs A11, A12, ...
+const nm=p=>'A'+p.join(''),at=(t,p)=>p.reduce((x,i)=>x[i-1],t),isMax=p=>p.length%2==0;
+function depthFirst(t,prune,rev){
+  const steps=[],val={},win={},seen=[],cut=[];
+  const snap=o=>steps.push({val:{...val},win:Object.fromEntries(Object.entries(win).map(([k,v])=>[k,[...v]])),seen:[...seen],cut:[...cut],...o});
+  snap({msg:prune?'Start at the root with α = −∞ and β = ∞.':'Start at the root. Max begins at −∞ and Min at ∞.'});
+  function go(p,a,b){const x=at(t,p),N=nm(p),mx=isMax(p);
+    if(!Array.isArray(x)){val[N]=x;seen.push(N);snap({cur:N,leaf:1,v:x,msg:`Inspect leaf ${N}. Its value is ${sv(x)}.`});return x}
+    let v=mx?-INF:INF;win[N]=prune?[a,b]:[v];if(p.length)snap({cur:N,msg:prune?`Go down to ${N}, a ${mx?'Max':'Min'} node, passing α = ${sv(a)} and β = ${sv(b)}.`:`Go down to ${N}, a ${mx?'Max':'Min'} node.`});
+    const kids=x.map((_,i)=>i+1);if(rev)kids.reverse();
+    for(let k=0;k<kids.length;k++){const q=[...p,kids[k]],r=go(q,a,b),old=prune?(mx?a:b):v,g=mx?'α':'β';
+      if(prune){if(mx)a=Math.max(a,r);else b=Math.min(b,r);win[N]=[a,b]}else{v=mx?Math.max(v,r):Math.min(v,r);win[N]=[v]}
+      const now=prune?(mx?a:b):v,left=kids.slice(k+1),what=prune?g:'value';let msg=`${nm(q)} returns ${sv(r)} to ${N}. `+(now!=old?`${mx?'Max':'Min'} improves its ${what} from ${sv(old)} to ${sv(now)}.`:`That does not improve ${N}, so ${what} stays ${sv(now)}.`);
+      if(prune&&a>=b){const kind=mx?'Beta':'Alpha',ret=mx?b:a;for(const c of left)cut.push(nm([...p,c]));
+        msg+=left.length?` Now α ≥ β, a ${kind.toLowerCase()} cutoff: skip ${left.map(c=>nm([...p,c])).join(', ')} and return ${sv(ret)}.`:` Now α ≥ β, but no children are left. Return ${sv(ret)}.`;
+        val[N]=ret;snap({cur:N,v:ret,cutoff:left.length?kind:0,msg});delete win[N];return ret}
+      if(k==kids.length-1){val[N]=now;msg+=` All children done, so ${N} returns ${sv(now)}.`}
+      snap({cur:N,v:now,msg});}
+    delete win[N];return val[N]}
+  const value=go([],-INF,INF);steps[steps.length-1].msg+=` The minimax value is ${sv(value)}.`;steps[steps.length-1].done=1;return {steps,value,seen}}
+function sss(t,leftmost){
+  let O=[{p:[],s:'LIVE',h:INF,n:0}],c=1;const steps=[],val={},seen=[],cut=[];
+  const lex=(a,b)=>{for(let i=0;i<Math.min(a.length,b.length);i++)if(a[i]!=b[i])return a[i]-b[i];return a.length-b.length};
+  const ord=(a,b)=>a.h!=b.h?(a.h<b.h?1:-1):leftmost?lex(a.p,b.p):a.n-b.n;
+  const snap=o=>steps.push({val:{...val},win:{},seen:[...seen],cut:[...cut],open:[...O].sort(ord).map(e=>[nm(e.p),e.s,e.h]),...o});
+  snap({msg:'Put the root on OPEN as (A, LIVE, ∞).'});
+  for(;;){O.sort(ord);const e=O.shift(),{p,s,h}=e,N=nm(p),x=at(t,p),mx=isMax(p),add=(q,st,v)=>O.push({p:q,s:st,h:v,n:c++}),top=`Pop (${N}, ${s}, ${sv(h)}). `;
+    if(!p.length&&s=='SOLVED'){snap({cur:N,v:h,done:1,s,msg:top+`The root is solved, so stop. The minimax value is ${sv(h)}.`});return {steps,value:h,seen}}
+    if(s=='LIVE'){
+      if(!Array.isArray(x)){const v=Math.min(h,x);val[N]=v;seen.push(N);add(p,'SOLVED',v);snap({cur:N,leaf:1,v:h,s,msg:top+`It is a leaf with value ${sv(x)}. Put it back as SOLVED with min(${sv(h)}, ${sv(x)}) = ${sv(v)}.`})}
+      else if(mx){x.forEach((_,i)=>add([...p,i+1],'LIVE',h));snap({cur:N,v:h,s,msg:top+`Live Max node: add all its children, ${x.map((_,i)=>nm([...p,i+1])).join(', ')}, as LIVE.`})}
+      else{add([...p,1],'LIVE',h);snap({cur:N,v:h,s,msg:top+`Live Min node: add only its first child, ${nm([...p,1])}, as LIVE.`})}
+    }else{const P=p.slice(0,-1),i=p[p.length-1],m=at(t,P).length;
+      if(mx&&i<m){add([...P,i+1],'LIVE',h);snap({cur:N,v:h,s,msg:top+`Solved Max node with a sibling left: add ${nm([...P,i+1])} as LIVE with bound ${sv(h)}.`})}
+      else if(mx){val[nm(P)]=h;add(P,'SOLVED',h);snap({cur:N,v:h,s,msg:top+`Solved Max node and the last child: its parent ${nm(P)} is SOLVED with ${sv(h)}.`})}
+      else{const gone=O.filter(q=>nm(q.p).startsWith(nm(P)));O=O.filter(q=>!gone.includes(q));for(let k=1;k<=m;k++)if(k!=i&&!(nm([...P,k]) in val))cut.push(nm([...P,k]));val[nm(P)]=h;add(P,'SOLVED',h);snap({cur:N,v:h,s,msg:top+`Solved Min node: its parent ${nm(P)} is SOLVED with ${sv(h)}.`+(gone.length?` Remove ${gone.map(q=>nm(q.p)).join(', ')} from OPEN.`:' No other entries below it are on OPEN.')})}}}}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const BL='50 12 40 30 40 60 80 90 70 25 20 60 55 25 60 57 17 13 15 70 75 80 77 88 45 35 20 80 25 60 32 33 28 99 40 38';
+const EX=[{n:'Small tree, slide 58',t:'2 2 2 2\n21 5 15 11 12 8 9 13 5 12 13 12 13 14 7 10'},{n:'Large tree, slide 68',t:'3 3 2 2\n'+BL},{n:'Large tree with one leaf changed, slide 110',t:'3 3 2 2\n'+BL.replace(' 13 15 70',' 13 60 70')},{n:'Best case for AlphaBeta, slide 70',t:'3 3 2 2\n32 32 30 30 33 33 80 90 33 33 20 60 30 25 30 57 17 13 15 70 75 80 77 88 30 25 30 57 17 13 15 70 75 80 77 88'}];
+let st={ex:0,src:EX[0].t,i:0},t,run,timer=0,nodes;
+const solve=a=>a=='ss'?sss(t,$('tie').value=='1'):depthFirst(t,a=='ab',$('dir').value=='1');
+function layout(){nodes=[];let x=0,D=0;(function f(p){const v=at(t,p),o={p,n:nm(p),leaf:!Array.isArray(v)};D=Math.max(D,p.length);if(o.leaf){o.x=x++;o.k=x-1}else{const c=v.map((_,i)=>f([...p,i+1]));o.x=(c[0].x+c[c.length-1].x)/2;o.c=c}o.raw=v;nodes.push(o);return o})([]);nodes.L=x;nodes.D=D}
+function load(){t=parse(st.src);layout();run=solve($('alg').value)}
+function draw(s){const W=Math.max(640,nodes.L*(nodes.L<=20?52:36)),gy=78,H=nodes.D*gy+66,sx=W/nodes.L,X=o=>(o.x+.5)*sx,Y=o=>30+o.p.length*gy,seen=new Set(s.seen),cut=n=>s.cut.some(c=>n.startsWith(c)),op=Object.fromEntries((s.open||[]).map(e=>[e[0],e])),big=nodes.L<=20;let o='',g='';
+  $('pic').classList.toggle('wide',nodes.L>20);
+  for(const q of nodes)for(const c of q.c||[]){const dead=cut(c.n)&&!cut(q.n),x1=X(q),y1=Y(q)+15,x2=X(c),y2=Y(c)-15,on=c.n==s.cur||s.cur?.startsWith(c.n);
+    o+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C(on?'hot':'mute')}" stroke-width="${on?4:1.6}" ${cut(c.n)?'stroke-dasharray="4 5" opacity=".45"':''}/>`;
+    if(dead){const mx=(x1+x2)/2,my=(y1+y2)/2;o+=`<path d="M${mx-11} ${my+2}l20 -10M${mx-9} ${my+9}l20 -10" stroke="${C('hot')}" stroke-width="2.5"/>`}}
+  for(const q of nodes){const x=X(q),y=Y(q),c=q.n==s.cur,v=s.val[q.n],k=cut(q.n)&&v==null,hot=q.n in s.win||op[q.n],r=big||!q.leaf?18:15,fill=c?'hot':q.leaf&&seen.has(q.n)?'tint':'panel',sty=`fill="${C(fill)}" stroke="${C(hot||c?'hot':'ink')}" stroke-width="${hot?3.5:1.8}" ${k?'opacity=".4"':''}`;
+    o+=`<g ${q.leaf?`class="leaf" data-k="${q.k}"`:''}>`+(isMax(q.p)?`<rect x="${x-r}" y="${y-15}" width="${2*r}" height="30" rx="3" ${sty}/>`:`<circle cx="${x}" cy="${y}" r="17" ${sty}/>`);
+    const tx=q.leaf?(v!=null?sv(v):sv(q.raw)):v!=null?sv(v):'';o+=`<text x="${x}" y="${y}" fill="${C(c?'onhot':q.leaf&&v==null?'mute':'ink')}" ${k?'opacity=".5"':''}>${tx}</text></g>`;
+    const w=s.win[q.n];if(!q.leaf||big)g+=`<text x="${x+(q.leaf?0:26)}" y="${q.leaf?y+27:y-10}" style="font-size:11px;text-anchor:${q.leaf?'middle':'start'}" fill="${C('mute')}">${q.n}</text>`;
+    if(w)g+=`<text x="${x+21}" y="${y+6}" style="font-size:13px;text-anchor:start;paint-order:stroke;stroke:${C('panel')};stroke-width:4px" fill="${C('hot')}">${w.length==2?`α ${sv(w[0])}, β ${sv(w[1])}`:sv(w[0])}</text>`;
+    else if(op[q.n]&&!q.leaf)g+=`<text x="${x+26}" y="${y+6}" style="font-size:12px;text-anchor:start" fill="${C('hot')}">${op[q.n][1]=='LIVE'?'live':'solved'} ${sv(op[q.n][2])}</text>`}
+  $('pic').setAttribute('viewBox',`0 0 ${W+60} ${H}`);$('pic').innerHTML=o+g}
+const special=q=>q.cutoff||(q.s=='SOLVED');
+function show(){const s=run.steps[st.i],L=run.steps.length-1,a=$('alg').value,S=a=='ss';$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;draw(s);
+  $('ldir').style.display=S?'none':'';$('ltie').style.display=S?'':'none';$('cyc').textContent=S?'Next solved node':'Next cutoff';$('cyc').style.display=a=='mm'?'none':'';
+  $('th').textContent='Game tree. Squares are Max, circles are Min.';$('key').textContent=S?'Brick outline: on OPEN. Solid brick: just popped. Shaded leaf: inspected. Dashed: pruned.':`Brick outline: on the current path${a=='ab'?', with its α and β':', with its value so far'}. Solid brick: where we are. Shaded leaf: inspected. Dashed: pruned.`;
+  $('oh').textContent=S?'OPEN, highest value first':a=='ab'?'α and β on the current path':'Values on the current path';
+  $('open').innerHTML=S?`<div class="list">${s.open.map(e=>`<b class="${e[1]=='LIVE'?'live':''}">${e[0]} ${e[1].toLowerCase()} ${sv(e[2])}</b>`).join('')||'<span class="mute">empty</span>'}</div>`:`<table><tr><th>Node</th><th>Player</th>${a=='ab'?'<th>α</th><th>β</th>':'<th>Value so far</th>'}</tr>${Object.entries(s.win).map(([n,w])=>`<tr class="${n==s.cur?'now':''}"><td>${n}</td><td>${n.length%2?'Max':'Min'}</td>${w.map(v=>`<td>${sv(v)}</td>`).join('')}</tr>`).join('')}</table>`;
+  $('ch').textContent=`Leaves inspected: ${s.seen.length} of ${nodes.L}`;const raw=Object.fromEntries(nodes.map(q=>[q.n,q.raw]));$('closed').innerHTML=s.seen.map(n=>`<b>${sv(raw[n])}</b>`).join('')||'<span class="mute">none yet</span>';
+  $('trace').innerHTML='<tr><th>Step</th><th>Node</th><th>What happened</th></tr>'+run.steps.slice(0,st.i+1).map((q,j)=>`<tr class="${j==st.i?'now':''}"><td>${j}</td><td>${q.cur||'–'}</td><td>${esc(q.msg)}</td></tr>`).reverse().join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){const a=$('alg').value,d=$('dir').value,e=$('tie').value,row=(n,r,on)=>`<tr class="${on?'now':''}"><td><b>${n}</b></td><td>${sv(r.value)}</td><td>${r.seen.length} of ${nodes.L}</td></tr>`;
+  $('cmp').innerHTML='<tr><th>Algorithm</th><th>Minimax value</th><th>Leaves inspected</th></tr>'+row('Minimax',depthFirst(t,0,0),a=='mm')+row('AlphaBeta, left to right',depthFirst(t,1,0),a=='ab'&&d=='0')+row('AlphaBeta, right to left',depthFirst(t,1,1),a=='ab'&&d=='1')+row('SSS*, ties to the entry added first',sss(t,0),a=='ss'&&e=='0')+row('SSS*, ties to the leftmost node',sss(t,1),a=='ss'&&e=='1')}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();compare();$('ex').value=st.ex;$('src').value=st.src;show()}
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own tree</option>';
+$('alg').onchange=$('dir').onchange=$('tie').onchange=redo;$('cyc').onclick=()=>{halt();const k=run.steps.findIndex((q,j)=>j>st.i&&special(q));go(k<0?1e9:k)};
+$('ex').onchange=e=>{Object.assign(st,{ex:+e.target.value,src:EX[e.target.value].t});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('pic').onclick=e=>{const l=e.target.closest('.leaf');if(!l)return;const T=$('src'),v=T.value,from=v.trim()[0]=='['?0:v.indexOf('\n')+1,re=/-?\d+(\.\d+)?/g;re.lastIndex=from;let m;for(let k=0;k<=+l.dataset.k;k++)m=re.exec(v);if(m){T.focus();T.setSelectionRange(m.index,m.index+m[0].length)}};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1500);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(ab|mm|ss)(\d)-(\d+)$/);if(hm){$('alg').value=hm[1];Object.assign(st,{ex:+hm[2],src:EX[hm[2]].t})}redo();go(hm?+hm[3]:0);
+}
+</script></body></html>

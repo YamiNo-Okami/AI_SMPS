@@ -1,0 +1,1153 @@
+% AI: Search Methods for Problem Solving -- Week 11 notes
+% Compile with: pdflatex Week_11_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 11}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 11: Constraint Satisfaction\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All six lectures have transcripts and slides. The file \textit{Week 11.pdf} goes further than this week's lectures: slides 73--94 (ForwardChecking and Lookahead) belong to Week 12 and are covered there.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+11.1 Constraint satisfaction problems & Constraint Satisfaction Problems & 1--14\\
+11.2 CSPs and solutions & CSPS and Solutions & 15--27\\
+11.3 Model based diagnosis & Model Based Diagnosis & 28--38\\
+11.4 Constraint processing & Constraint Processing & 39--47\\
+11.5 Arc consistency & Arc Consistency & 48--61\\
+11.6 Constraint propagation & Constraint Propagation & 62--72\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{64} is slide 64 of \textit{Week 11.pdf}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{If time is short,} give most of it to Lectures 11.4, 11.5 and 11.6. Backtracking, \fn{Revise}, AC-1 and AC-3 are the algorithms of the week, and Week 12 builds on them.
+
+\newpage
+\section{Lecture 11.1: Constraint satisfaction problems}
+\begin{idea}
+A \textbf{constraint satisfaction problem} (CSP) is a set of variables, a domain of values for each, and constraints saying which values may go together. Many problems fit this one form. You state the problem; a general solver finds the answer, mixing \textbf{search} (trial and error) with \textbf{reasoning} (ruling values out). \src{2--12}
+\end{idea}
+\textbf{Link to earlier weeks.} So far we searched state spaces and solution spaces. A CSP covers these, and adds reasoning. \src{T 00:58}
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Relation & A list of allowed combinations & A subset of the cross product of the domains \src{4}\\
+Extension form & The list written out in full & $\{\langle1,4\rangle,\langle1,7\rangle,\dots\}$ \src{4}\\
+Intension form & A rule that describes the list & $\{\langle x,y\rangle\mid x\in D,\,y\in D,\,x<y\}$ \src{4}\\
+CSP, or network $\mathcal R$ & Variables, values and rules & A triple $\langle X,D,C\rangle$ \src{5}\\
+Scope & The variables a constraint is about & The subset of $X$ on which a relation is defined \src{5}\\
+Binary network & All rules are about pairs & Every constraint has a scope of two variables \src{6}\\
+Solution & A value for everything, breaking no rule & An assignment to all variables that satisfies all constraints \src{7}\\
+Solution relation $\rho$ & All the answers together & The relation on all variables containing every solution \src{7}\\\bottomrule
+\end{tabularx}\end{center}
+We use only \textbf{finite, discrete} domains, so every constraint can be written in extension form. \src{5--6}
+
+\textbf{Relations and logic} \src{T 03:28}. ``brother(amy, arun) is true'' means that the pair $\langle$amy, arun$\rangle$ is in the relation \textit{Brother}. So relations give predicate logic its meaning. This is why one tool can do both search and reasoning.
+
+\Needspace{7\baselineskip}
+\subsection{Example: map colouring}
+Regions that touch must have different colours. Each region has its own list of allowed colours. \src{10}
+\begin{center}
+\begin{minipage}[c]{0.36\linewidth}\centering
+\begin{tikzpicture}[x=1.35cm,y=1.25cm]
+\node[nd] (A) at (0,0){A};\node[nd] (B) at (1,1){B};\node[nd] (C) at (2.4,1){C};\node[nd] (D) at (1.7,0){D};\node[nd] (E) at (1.7,-1){E};
+\draw (A)--(B)--(C)--(D)--(B)(D)--(E);
+\node[lab,left] at (A.west){\{b,g\}};\node[lab,above] at (B.north){\{r,b,g\}};\node[lab,above] at (C.north){\{b\}};\node[lab,right] at (D.east){\{g,b,r\}};\node[lab,right] at (E.east){\{r\}};
+\end{tikzpicture}
+
+\textbf{Constraint graph}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.6\linewidth}\centering
+\begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (0.82,2.31) rectangle (2.38,2.89);\node[font=\small,text=ink] at (0.60,2.60){$B$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (5.28,2.01) rectangle (5.92,2.59);\node[font=\small,text=ink] at (5.06,2.30){$C$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-0.15,0.61) rectangle (0.95,1.19);\node[font=\small,text=ink] at (-0.37,0.90){$A$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (3.42,0.41) rectangle (4.98,0.99);\node[font=\small,text=ink] at (3.20,0.70){$D$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (2.68,-1.19) rectangle (3.32,-0.61);\node[font=\small,text=ink] at (2.46,-0.90){$E$};
+\draw[black!65] (0.17,0.90)--(2.06,2.60);
+\draw[black!65] (0.17,0.90)--(1.14,2.60);
+\draw[black!65] (0.63,0.90)--(1.60,2.60);
+\draw[black!65] (0.63,0.90)--(1.14,2.60);
+\draw[black!65] (2.06,2.60) to[bend left=22] (5.60,2.30);
+\draw[black!65] (1.14,2.60) to[bend left=22] (5.60,2.30);
+\draw[black!65] (1.60,2.60)--(3.74,0.70);
+\draw[black!65] (1.60,2.60)--(4.66,0.70);
+\draw[black!65] (2.06,2.60)--(4.20,0.70);
+\draw[black!65] (2.06,2.60)--(4.66,0.70);
+\draw[black!65] (1.14,2.60)--(4.20,0.70);
+\draw[black!65] (1.14,2.60)--(3.74,0.70);
+\draw[black!65] (5.60,2.30)--(3.74,0.70);
+\draw[black!65] (5.60,2.30)--(4.66,0.70);
+\draw[black!65] (4.20,0.70)--(3.00,-0.90);
+\draw[black!65] (3.74,0.70)--(3.00,-0.90);
+\node[v] at (1.14,2.60){r};
+\node[v] at (1.60,2.60){b};
+\node[v] at (2.06,2.60){g};
+\node[v] at (5.60,2.30){b};
+\node[v] at (0.17,0.90){b};
+\node[v] at (0.63,0.90){g};
+\node[v] at (3.74,0.70){g};
+\node[v] at (4.20,0.70){b};
+\node[v] at (4.66,0.70){r};
+\node[v] at (3.00,-0.90){r};
+\end{tikzpicture}
+
+\textbf{Matching diagram}
+\end{minipage}
+\end{center}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+& \textbf{Nodes} & \textbf{Edges}\\\midrule
+Constraint graph & variables & ``these two share a constraint''\\
+Matching diagram & values, grouped by variable & ``these two values are allowed together''\\\bottomrule
+\end{tabular}\end{center}
+If two variables have \textbf{no} edge in the constraint graph, as with A and D, there is an unwritten \textbf{universal relation}: every combination is allowed. \src{10}
+
+\textbf{The solutions} \src{11}. There are exactly two. B is red, C blue, D green and E red. Only A is free: blue or green. B cannot be blue, because C has only blue. It cannot be green either, because D must be green.
+
+\Needspace{7\baselineskip}
+\subsection{Mixing search and reasoning: dynamic variable ordering}
+\textbf{Two ideas} \src{12, T 26:39}: pick the variable with the \textbf{smallest domain} next, and after each choice \textbf{remove} the values it rules out elsewhere.
+\begin{center}\small
+\begin{tabular}{@{}cll@{}}\toprule
+\textbf{Step} & \textbf{Choose} & \textbf{What it rules out}\\\midrule
+1 & C = b (only one value) & $D_B=\{r,g\}$, $D_D=\{g,r\}$\\
+2 & E = r (only one value) & $D_D=\{g\}$\\
+3 & D = g (only one left) & $D_B=\{r\}$\\
+4 & B = r (only one left) & nothing: A had no r\\
+5 & A = b or A = g & two solutions\\\bottomrule
+\end{tabular}\end{center}
+There was no guessing until the last step. Small domains first is a \emph{heuristic}: those variables are the most likely to cause trouble later.
+
+\Needspace{7\baselineskip}
+\subsection{Example: 6-queens}
+Put one queen in each row. Variables: queens 1--6. Domains: columns a--f. For each pair of rows, list the pairs of columns where the queens do not attack each other. \src{14}
+\[R_{12}=\{\langle a,c\rangle,\langle a,d\rangle,\langle a,e\rangle,\langle a,f\rangle,\langle b,d\rangle,\langle b,e\rangle,\langle b,f\rangle,\langle c,a\rangle,\langle c,e\rangle,\dots\}\]
+\added{} $R_{12}$ has 20 pairs. There are $\binom62=15$ such constraints, one for every pair of queens.
+
+\Needspace{7\baselineskip}
+\subsection{The lecturer's exercise: all different}
+\src{8, T 15:24} Each course is a variable, and its domain is the teachers who can teach it. ``Express $R_{AllDifferent}$ in extensional form.''
+
+\textbf{Solution} \added. It is a relation on all four variables together. Take the cross product and keep the tuples in which no name repeats:
+\[R_{AllDifferent}=\{\langle w,x,y,z\rangle\in D_{AI}\times D_{DBMS}\times D_{ML}\times D_{DM}\mid w,x,y,z\text{ all different}\}.\]
+In extension form it begins $\langle$DK, MK, PSK, MN$\rangle$, $\langle$DK, MK, PSK, JS$\rangle$, \dots{} The cross product has $3\times3\times17\times4=612$ tuples, and \textbf{322} of them are all different (counted by code). A smaller case shows the idea. With $D_X=D_Y=\{1,2\}$ and $D_Z=\{1,2,3\}$, the relation is $\{\langle1,2,3\rangle,\langle2,1,3\rangle\}$.
+
+It can also be written as binary constraints: $\neq$ between every pair. For four variables that is 6 constraints.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Thinking that no edge means ``not allowed''. In the \emph{constraint graph}, no edge means \emph{everything} is allowed. In the \emph{matching diagram}, no line between values of two related variables means that the pair is not allowed.
+\item Leaving out the domains. The same graph with different domains is a different problem.
+\end{itemize}
+\begin{warn}{Slips on slides 6 and 7}
+\begin{itemize}
+\item \textbf{Slide 7} offers Course = AI, Slot = C, Room = \textbf{CS26}, Faculty = DK as a solution. But $R_{CR}$ on slide 6 has only $\langle$AI, \textbf{CS24}$\rangle$. With the relations as printed, the room must be CS24.
+\item \textbf{Slide 6:} $R_{FS}$ (faculty, slot) contains $\langle$DM, D$\rangle$, $\langle$ML, A$\rangle$ and $\langle$PL, B$\rangle$. DM, ML and PL are courses, not teachers; they seem to be copied from $R_{CS}$.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 11.2: CSPs and solutions}
+\begin{idea}
+A CSP describes its solutions \textbf{in parts}: each constraint says something small. The solutions are there, but hidden. Solving means making one explicit. The main new example is \textbf{labelling line drawings}, where each corner allows only a few labellings and neighbouring corners must agree. \src{16--27}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 11.1 defined CSPs. This one looks at what it means to solve them, and at a famous early application.
+
+\Needspace{7\baselineskip}
+\subsection{Clearing the fog}
+Four blindfolded men each touch one part of an elephant. In the same way, each constraint knows about only a few variables. Drawing all the allowed pairs for 6-queens gives a fog of lines. A solution is \textbf{one value per variable with a line between every pair}. \src{16--22}
+
+The slide's solution for 6-queens, by column: $\langle a,b,c,d,e,f\rangle=\langle\mathbf{2,4,6,1,3,5}\rangle$. \src{22} \added{} I checked that there are 4 solutions in all.
+
+\Needspace{7\baselineskip}
+\subsection{Two ways to model queens}
+\src{17, T 03:36}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{A variable for each square} & \textbf{A variable for each column}\\\midrule
+Variables & 36: a1, a2, \dots, f6 & 6: a, b, c, d, e, f\\
+Domain & \{Q, nil\} & \{1, \dots, 6\}, the row\\
+Constraint & two attacking squares are not both Q & allowed row pairs for two columns\\
+Example & $\langle a1=Q,\,a2=nil\rangle$ & $R_{ab}=\{\langle1,3\rangle,\langle1,4\rangle,\dots\}$\\\bottomrule
+\end{tabularx}\end{center}
+\added{} \textbf{The second is better.} It has $6^6=46{,}656$ combinations instead of $2^{36}\approx7\times10^{10}$. The first also needs something extra: as written, an \emph{empty board} satisfies every constraint, so we must add ``there are 6 queens''.
+
+\Needspace{7\baselineskip}
+\subsection{Interpreting line drawings}
+\textbf{The task} (Guzman, then Huffman, then Waltz): given a drawing made of lines, decide whether it can be a real solid object. \src{23} Huffman limited it to
+\begin{itemize}
+\item \textbf{trihedral} objects: exactly three planes meet at each corner;
+\item no shadows and no cracks;
+\item normal viewpoints: a tiny change of position would not change the drawing much.
+\end{itemize}
+\textbf{Label each line} \src{24, T 15:13}:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}cllY@{}}\toprule
+\textbf{Label} & \textbf{Name} & \textbf{Faces you can see} & \textbf{Meaning}\\\midrule
+$+$ & convex & both & Sticks out towards you, like the edge of a box\\
+$-$ & concave & both & Goes in, like the corner of a room\\
+arrow & boundary & only one & Edge of the object. Walk along the arrow, and the \textbf{material is on your right}\\\bottomrule
+\end{tabularx}\end{center}
+
+\textbf{Only a few junctions are possible.} In real trihedral objects, each type of junction allows only these labels. Arrows are written as they are on the slide. \src{25}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l>{\raggedright\arraybackslash}p{3.9cm}cY@{}}\toprule
+Junction & \textbf{Looks like} & \textbf{Count} & \textbf{Allowed labels}\\\midrule
+Y (fork) & three lines, all angles under $180^\circ$ & 5 & $(+,+,+)$ $(-,-,-)$ $(-,\leftarrow,\leftarrow)$ $(\leftarrow,-,\leftarrow)$ $(\leftarrow,\leftarrow,-)$\\
+W (arrow) & three lines, one angle over $180^\circ$ & 3 & $(+,-,+)$ $(-,+,-)$ $(\leftarrow,+,\leftarrow)$\\
+T & one line stops at another & 6 & $(\leftarrow,\leftarrow,\leftarrow)$ $(\leftarrow,\rightarrow,\leftarrow)$ $(\leftarrow,+,\leftarrow)$ $(\leftarrow,-,\leftarrow)$ $(\rightarrow,+,\rightarrow)$ $(\rightarrow,-,\rightarrow)$\\
+L & two lines & 6 & $(\rightarrow,\rightarrow)$ $(\leftarrow,\leftarrow)$ $(\rightarrow,+)$ $(\leftarrow,-)$ $(-,\leftarrow)$ $(+,\rightarrow)$\\\bottomrule
+\end{tabularx}\end{center}
+
+\textbf{As a CSP} \src{26--27}
+\begin{itemize}
+\item \textbf{Variables:} the junctions. \textbf{Domain:} the allowed labels for that type.
+\item \textbf{Constraints:} two junctions that share a line must give it the \textbf{same label}. For example, $V_5(1)=V_6(3)$ says that the first line of $V_5$ is the third line of $V_6$.
+\end{itemize}
+\textbf{A simple block} \src{27}. It looks like a piece of cheese.
+\begin{center}
+\begin{minipage}{0.42\linewidth}\centering
+\begin{tikzpicture}[x=1.15cm,y=1.05cm,e/.style={font=\small\itshape,fill=white,inner sep=1pt}]
+\coordinate (v5) at (0,2.3);\coordinate (v3) at (0,0.7);\coordinate (v1) at (1.8,0);\coordinate (v4) at (1.8,1.5);\coordinate (v2) at (3.4,1.1);\coordinate (v6) at (3.4,2.9);
+\draw[thick] (v5)--node[e]{h}(v6)--node[e]{d}(v2)--node[e]{c}(v1)--node[e]{a}(v3)--node[e]{e}(v5)--node[e]{f}(v4)--node[e]{g}(v6)(v4)--node[e]{b}(v1);
+\foreach \n/\p in {v5/left,v3/left,v1/below,v2/right,v6/right} \node[\p,font=\small,text=ink] at (\n){$V_{\StrRight{\n}{1}}$};
+\node[font=\small,text=ink] at (1.8,1.85){$V_4$};
+\end{tikzpicture}\end{minipage}\hfill
+\begin{minipage}{0.54\linewidth}\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Junction} & \textbf{Lines, in order}\\\midrule
+$V_1$, W & $(a,b,c)$\\
+$V_2$, L & $(c,d)$\\
+$V_3$, L & $(e,a)$\\
+$V_4$, Y & $(b,f,g)$\\
+$V_5$, W & $(h,f,e)$\\
+$V_6$, W & $(d,g,h)$\\\bottomrule
+\end{tabular}\end{minipage}
+\end{center}
+Lecture 11.5 returns to this network and makes it arc consistent.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Labelling a line as an arrow because it is on the outside of the \emph{picture}. It is an arrow when only one of its two faces is visible.
+\item Making the \emph{lines} the variables on this slide's model. Here the junctions are the variables, and the shared lines are the constraints.
+\end{itemize}
+\begin{warn}{Small points}
+\begin{itemize}
+\item The title says ``only 18 types of vertices'', but slide 25 lists $5+3+6+6=\mathbf{20}$. The lecturer explains that some books merge some of the T junctions. \src{T 18:57}
+\item \textbf{T 18:57} says that a W can only be one of ``these two things''. The slide lists \textbf{three}.
+\item \textbf{Slide 17} lists the columns as a to \textbf{g}. A $6\times6$ board stops at \textbf{f}.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 11.3: Model based diagnosis}
+\begin{idea}
+Describe each part of a device by what it does \emph{when it works}. Predict the output. If the observation differs, some of the parts used in the prediction cannot all be working: a \textbf{conflict}. A \textbf{diagnosis} is a set of parts that includes at least one from every conflict. \src{29--38}
+\end{idea}
+\textbf{Link to the previous lectures.} This is another problem stated as constraints. If the constraints have no solution, something is broken.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Component model & What a part does when it works & $ok(M)\supset(IN_1\times IN_2=OUT_1)$ \src{30}\\
+Device model & Parts plus wiring & Component models with connections such as $OUT_1=IN_3$ \src{29--30}\\
+Fault detection & Is something wrong? & Predicted and observed values differ \src{34}\\
+Fault localisation & Which part? & Finding the components that are not ok \src{34}\\
+Conflict & ``These can't all be fine'' & A set of components whose $ok$ assumptions are inconsistent together \src{36}\\
+Hitting set & Takes one from each conflict & A set that shares a member with every conflict \src{T 17:08}\\
+Occam's razor & Prefer the simplest story & Prefer minimal diagnoses \src{T 13:57}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why ``$ok(M)\supset\dots$''?} The rule says what happens \emph{if} the part works. If it is broken, the rule says nothing, and any output is possible. An implication $P\supset Q$ is the same as $\neg P\vee Q$, and as a constraint it allows three pairs: (T,T), (F,T) and (F,F). \src{30, T 3:02}
+
+\Needspace{7\baselineskip}
+\subsection{The device}
+\src{32}
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,b/.style={draw=ink,thick,minimum width=1.1cm,minimum height=0.75cm,fill=soft},w/.style={-Latex}]
+\foreach \i/\y in {1/3.2,2/1.6,3/0}{\node[b] (m\i) at (0,\y){$M_\i$};\draw[w] (-1.9,\y+.18) node[left,font=\small]{$A_\i=3$}--(-.55,\y+.18);\draw[w] (-1.9,\y-.22) node[left,font=\small]{$B_\i=2$}--(-.55,\y-.22);}
+\node[b] (a1) at (3.6,2.5){$A_1$};\node[b] (a2) at (3.6,0.8){$A_2$};
+\draw[w] (m1.east)--node[above,lab]{$C_1$}(1.9,3.2)|-(3.05,2.7);\draw (m2.east)--node[above,lab]{$C_2$}(1.9,1.6);\draw[w] (1.9,1.6)|-(3.05,2.3);\draw[w] (1.9,1.6)|-(3.05,1.0);\draw[w] (m3.east)--node[above,lab]{$C_3$}(1.9,0)|-(3.05,0.6);
+\draw[w] (a1.east)--(5,2.5) node[right,align=left,font=\small]{$F_1$: predicted 12, \textbf{\color{warnc}observed 10}};\draw[w] (a2.east)--(5,0.8) node[right,font=\small]{$F_2$: predicted 12, observed 12};
+\end{tikzpicture}\end{center}
+$M_1,M_2,M_3$ multiply; the adders $A_1,A_2$ add. (The \emph{inputs} are also called $A_1,A_2,A_3$ on the slide. Do not confuse them with the adders.) We assume that wires never fail. \src{T 9:32}
+
+\Needspace{7\baselineskip}
+\subsection{Finding the conflicts}
+\begin{enumerate}
+\item \textbf{First conflict} \src{36}. The prediction $F_1=12$ assumed that $M_1$, $M_2$ and $A_1$ work. We observe 10. So they cannot all be ok: $\langle M_1,M_2,A_1\rangle$.
+\item \textbf{Second conflict} $\langle M_1,M_3,A_1,A_2\rangle$. The lecture skips the details. \src{T 17:08} \added{} Here they are. Suppose $M_1$, $A_1$, $M_3$ and $A_2$ all work.
+\begin{itemize}
+\item $M_1$ gives $C_1=6$. $A_1$ gives $C_1+C_2=10$, so $C_2=4$.
+\item $M_3$ gives $C_3=6$. $A_2$ gives $F_2=C_2+C_3=4+6=10$.
+\item But we observe $F_2=12$. So these four cannot all be ok.
+\end{itemize}
+\end{enumerate}
+
+\Needspace{7\baselineskip}
+\subsection{From conflicts to diagnoses}
+Start with all $2^5=32$ sets of components, from the empty set (nothing broken) to $\Theta$ (everything broken). Keep the \emph{smallest} sets that hit every conflict. \src{35--38}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+\textbf{After} & \textbf{Minimal candidates} & \textbf{Newly ruled out}\\\midrule
+nothing & $\{\}$ & --\\
+$\langle M_1,M_2,A_1\rangle$ & $\{M_1\}$, $\{M_2\}$, $\{A_1\}$ & $\{\}$, $\{M_3\}$, $\{A_2\}$, $\{M_3,A_2\}$\\
+$\langle M_1,M_3,A_1,A_2\rangle$ & $\mathbf{\{M_1\}}$, $\mathbf{\{A_1\}}$, $\mathbf{\{M_2,M_3\}}$, $\mathbf{\{M_2,A_2\}}$ & $\{M_2\}$ alone\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why not $M_2$ alone?} $M_2$ feeds both adders. If only $M_2$ were wrong, $F_2$ would be wrong too, but it is a correct 12. A second fault must be hiding it. \src{T 22:07}
+
+By Occam's razor, $\{M_1\}$ and $\{A_1\}$ are the best guesses. To choose between them, measure $C_1$. \src{T 23:24} \added{} I checked by code that these four are exactly the minimal sets that can explain both observations.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Reading a conflict as ``all of these are broken''. It means \emph{at least one} is.
+\item Reading $ok(M)\supset\dots$ backwards. A correct output does not prove that a part works.
+\item Listing $\{M_1,M_2\}$ as a minimal diagnosis. It explains the fault, but $\{M_1\}$ alone already does.
+\end{itemize}
+
+\newpage
+\section{Lecture 11.4: Constraint processing}
+\begin{idea}
+\textbf{Backtracking} is depth first search over partial assignments. It gives each variable the first value that agrees with the earlier ones. When no value works, it goes back to the \emph{previous} variable. It is correct but can waste a lot of work, and the rest of the course is about reducing that waste. \src{42--47}
+\end{idea}
+\textbf{Link to the previous lectures.} We can now state problems as CSPs. This lecture starts on solving them.
+
+\Needspace{7\baselineskip}
+\subsection{What fits this form?}
+\src{39} SAT (every domain is \{true, false\}), map colouring, planning (the planning graph is a CSP, and SATPLAN turns planning into SAT), diagnosis, scheduling and many more. The user converts the problem into a CSP and gives it to an off-the-shelf solver.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Assignment $\mathcal A_Z$ & Values chosen so far & A tuple of values for a subset $Z\subseteq X$ \src{42}\\
+Projection $\mathcal A_S$ & Look at only some of them & The part of $\mathcal A$ about the variables in $S$ \src{42}\\
+Satisfies $C=(S,R)$ & Obeys one rule & $S\subseteq Z$ and $\mathcal A_S\in R$ \src{42}\\
+Consistent & Obeys every rule that can be checked yet & Satisfies every $C=(S,R)$ with $S\subseteq Z$ \src{42}\\
+Solution & Complete and consistent & A consistent assignment for all of $X$ \src{42}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{24\baselineskip}
+\subsection{The algorithm}
+\begin{algorithmic}[1]
+\Function{Backtracking}{$X,D,C$}
+\State $\mathcal A\gets[\,]$; \quad $i\gets1$; \quad $D'_1\gets D_1$ \Comment{work on a copy of the domain}
+\While{$1\le i\le N$}
+\State $a_i\gets$ \Call{SelectValue}{$D'_i,\mathcal A,C$}
+\If{$a_i=$ null}
+\State $i\gets i-1$; \quad $\mathcal A\gets$ tail $\mathcal A$ \Comment{backtrack}
+\Else
+\State $\mathcal A\gets a_i:\mathcal A$; \quad $i\gets i+1$ \Comment{advance}
+\State \textbf{if} $i\le N$ \textbf{then} $D'_i\gets D_i$
+\EndIf
+\EndWhile
+\State \Return \Call{Reverse}{$\mathcal A$}
+\EndFunction
+\Statex
+\Function{SelectValue}{$D'_i,\mathcal A,C$}
+\While{$D'_i$ is not empty}
+\State $a_i\gets$ head $D'_i$; \quad $D'_i\gets$ tail $D'_i$
+\State \textbf{if} \Call{Consistent}{$a_i:\mathcal A$} \textbf{then return} $a_i$
+\EndWhile
+\State \Return null
+\EndFunction
+\end{algorithmic}
+\src{44} \textbf{Why copy the domain?} \fn{SelectValue} removes values as it tries them. When we go back to a variable, its copy still holds the \emph{untried} values. When we come forward again, it gets a fresh copy.
+
+\textbf{Why reverse at the end?} New values are added at the head, so the list is built backwards.
+
+\textbf{It stops in two ways} \src{43}: $i=0$, when every value of $x_1$ has failed (no solution, and $\mathcal A$ is empty), or $i=N+1$ (solution found).
+
+\Needspace{7\baselineskip}
+\subsection{Trace: a map with seven regions}
+Order: G, D, B, F, E, A, C. Touching regions must differ. \src{45}
+\begin{center}\small
+\begin{tabular}{@{}llllllll@{}}\toprule
+\textbf{Region} & G & D & B & F & E & A & C\\\midrule
+\textbf{Colours, in order} & w r b & g b m & b g & r w & g r w & r b & r b\\
+\textbf{Touches} & E F & F C & E A C & G D C & G B A & E B C & D B F A\\\bottomrule
+\end{tabular}\end{center}
+\begin{center}\begin{tikzpicture}[y=0.72cm,q/.style={draw=black!70,fill=white,minimum size=0.42cm,inner sep=0pt,font=\footnotesize}]
+\node[font=\small\bfseries,text=ink] at (-1,-1){G};
+\node[font=\small\bfseries,text=ink] at (-1,-2){D};
+\node[font=\small\bfseries,text=ink] at (-1,-3){B};
+\node[font=\small\bfseries,text=ink] at (-1,-4){F};
+\node[font=\small\bfseries,text=ink] at (-1,-5){E};
+\node[font=\small\bfseries,text=ink] at (-1,-6){A};
+\node[font=\small\bfseries,text=ink] at (-1,-7){C};
+\node[q,fill=black!15] (r) at (8.96,0){};
+\node[q] (n0) at (5.25,-1){w};\draw[black!60] (r)--(n0);
+\node[q] (n1) at (1.55,-2){g};\draw[black!60] (n0)--(n1);
+\node[q] (n2) at (0.62,-3){b};\draw[black!60] (n1)--(n2);
+\node[q] (n3) at (0.62,-4){r};\draw[black!60] (n2)--(n3);
+\node[q] (n4) at (0.00,-5){g};\draw[black!60] (n3)--(n4);
+\node[q] (n5) at (0.00,-6){r};\draw[black!60] (n4)--(n5);
+\node[q] (n6) at (1.24,-5){r};\draw[black!60] (n3)--(n6);
+\node[q] (n7) at (2.47,-3){g};\draw[black!60] (n1)--(n7);
+\node[q] (n8) at (2.47,-4){r};\draw[black!60] (n7)--(n8);
+\node[q] (n9) at (2.47,-5){r};\draw[black!60] (n8)--(n9);
+\node[q] (n10) at (2.47,-6){b};\draw[black!60] (n9)--(n10);
+\node[q] (n11) at (5.25,-2){b};\draw[black!60] (n0)--(n11);
+\node[q] (n12) at (4.33,-3){b};\draw[black!60] (n11)--(n12);
+\node[q] (n13) at (4.33,-4){r};\draw[black!60] (n12)--(n13);
+\node[q] (n14) at (3.71,-5){g};\draw[black!60] (n13)--(n14);
+\node[q] (n15) at (3.71,-6){r};\draw[black!60] (n14)--(n15);
+\node[q] (n16) at (4.95,-5){r};\draw[black!60] (n13)--(n16);
+\node[q] (n17) at (6.18,-3){g};\draw[black!60] (n11)--(n17);
+\node[q] (n18) at (6.18,-4){r};\draw[black!60] (n17)--(n18);
+\node[q] (n19) at (6.18,-5){r};\draw[black!60] (n18)--(n19);
+\node[q] (n20) at (6.18,-6){b};\draw[black!60] (n19)--(n20);
+\node[q] (n21) at (8.96,-2){m};\draw[black!60] (n0)--(n21);
+\node[q] (n22) at (8.04,-3){b};\draw[black!60] (n21)--(n22);
+\node[q] (n23) at (8.04,-4){r};\draw[black!60] (n22)--(n23);
+\node[q] (n24) at (7.42,-5){g};\draw[black!60] (n23)--(n24);
+\node[q] (n25) at (7.42,-6){r};\draw[black!60] (n24)--(n25);
+\node[q] (n26) at (8.65,-5){r};\draw[black!60] (n23)--(n26);
+\node[q] (n27) at (9.89,-3){g};\draw[black!60] (n21)--(n27);
+\node[q] (n28) at (9.89,-4){r};\draw[black!60] (n27)--(n28);
+\node[q] (n29) at (9.89,-5){r};\draw[black!60] (n28)--(n29);
+\node[q] (n30) at (9.89,-6){b};\draw[black!60] (n29)--(n30);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n31) at (12.67,-1){r};\draw[goalc,very thick] (r)--(n31);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n32) at (12.67,-2){g};\draw[goalc,very thick] (n31)--(n32);
+\node[q] (n33) at (11.75,-3){b};\draw[black!60] (n32)--(n33);
+\node[q] (n34) at (11.75,-4){w};\draw[black!60] (n33)--(n34);
+\node[q] (n35) at (11.13,-5){g};\draw[black!60] (n34)--(n35);
+\node[q] (n36) at (11.13,-6){r};\draw[black!60] (n35)--(n36);
+\node[q] (n37) at (12.36,-5){w};\draw[black!60] (n34)--(n37);
+\node[q] (n38) at (12.36,-6){r};\draw[black!60] (n37)--(n38);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n39) at (13.60,-3){g};\draw[goalc,very thick] (n32)--(n39);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n40) at (13.60,-4){w};\draw[goalc,very thick] (n39)--(n40);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n41) at (13.60,-5){w};\draw[goalc,very thick] (n40)--(n41);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n42) at (13.60,-6){r};\draw[goalc,very thick] (n41)--(n42);
+\node[q,draw=goalc,very thick,fill=goalc!12] (n43) at (13.60,-7){b};\draw[goalc,very thick] (n42)--(n43);
+\end{tikzpicture}\end{center}
+\src{46} The tree that Backtracking explores. Each box is a value that was consistent with the ones above it. The thick path is the solution: \textbf{G=r, D=g, B=g, F=w, E=w, A=r, C=b}.
+
+\textbf{What to notice} \added. The tree has 44 boxes, and 31 of them are under G=w. That whole branch was hopeless. With G=w, F must be r, so C must be b, so A must be r and B must be g. Then E cannot be g, r or w. Backtracking does not see this. It even repeats the same failure three times, for D = g, b and m, although D has nothing to do with it.
+
+\textbf{Properties} \added. Complete, since all domains are finite. With $n$ variables and $k$ values, the worst case is $O(k^n)$ assignments. Space is linear, because only one path is kept.
+
+\Needspace{7\baselineskip}
+\subsection{Fighting the combinatorial explosion}
+\src{47, T 16:35}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYl@{}}\toprule
+Idea & \textbf{How} & \textbf{Where}\\\midrule
+Order the variables & Most connected first; min-induced-width ordering & this lecture\\
+Dynamic ordering & Smallest domain first & 11.1\\
+Consistency enforcement & Prune the domains \emph{before} searching & 11.5, 11.6\\
+Lookahead search & Prune the domains \emph{during} search & Week 12\\
+Lookback search & Jump back to the real cause of the failure & Week 12, briefly\\
+Remember nogoods & Store combinations that can never work & --\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{27\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def backtracking(order, domains, allowed):
+    """allowed(x, a, y, b) is True if x=a and y=b may go together."""
+    def extend(assignment):
+        if len(assignment) == len(order):
+            return assignment
+        x = order[len(assignment)]
+        for a in domains[x]:                              # SelectValue
+            if all(allowed(x, a, y, b) for y, b in assignment.items()):
+                result = extend({**assignment, x: a})     # advance
+                if result:
+                    return result
+        return None                                       # backtrack
+    return extend({})
+
+domains = {"G": "wrb", "D": "gbm", "B": "bg", "F": "rw",
+           "E": "grw", "A": "rb", "C": "rb"}
+touching = {frozenset(p) for p in
+            ["GE", "GF", "DF", "DC", "BE", "BA", "BC", "FC", "EA", "AC"]}
+def allowed(x, a, y, b):
+    return a != b or frozenset((x, y)) not in touching
+
+print(backtracking("GDBFEAC", domains, allowed))
+# {'G': 'r', 'D': 'g', 'B': 'g', 'F': 'w', 'E': 'w', 'A': 'r', 'C': 'b'}
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Starting a variable from its \emph{first} value again after backtracking to it. Continue with the next untried value.
+\item Calling a partial assignment inconsistent because some constraints cannot be checked yet. Only constraints whose whole scope is assigned count.
+\item Jumping back to the variable that caused the failure. Plain Backtracking always goes to the \emph{previous} one.
+\end{itemize}
+
+\newpage
+\section{Lecture 11.5: Arc consistency}
+\begin{idea}
+Before searching, delete values that can never be used. A value of $X$ is useless if some neighbour $Y$ has \textbf{no partner} for it. \fn{Revise} removes such values for one arc. One deletion can cause others, so \textbf{AC-1} repeats over all arcs until nothing changes. \src{49--61}
+\end{idea}
+\textbf{Link to the previous lecture.} Backtracking kept meeting the same hopeless values. Consistency enforcement removes some of them first.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+$X$ is arc consistent w.r.t.\ $Y$ & Every value of $X$ has a partner in $Y$ & For every $a\in D_X$ there is a $b\in D_Y$ with $\langle a,b\rangle\in R_{XY}$ \src{49}\\
+Edge $(X,Y)$ is arc consistent & It works in both directions & $X$ w.r.t.\ $Y$, and $Y$ w.r.t.\ $X$ \src{49}\\
+Network is arc consistent & It works everywhere & All its edges are arc consistent \src{49}\\
+Support \added & A partner & A value $b\in D_Y$ with $\langle a,b\rangle\in R_{XY}$ supports $a$\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{9\baselineskip}
+\subsection{Revise}
+\begin{algorithmic}[1]
+\Function{Revise}{$(X),Y$}
+\For{every $a\in D_X$}
+\State \textbf{if} there is no $b\in D_Y$ such that $\langle a,b\rangle\in R_{XY}$ \textbf{then} delete $a$ from $D_X$
+\EndFor
+\EndFunction
+\end{algorithmic}
+\src{49} The brackets in $((X),Y)$ show whose domain may change: \textbf{only $X$'s}. To make the whole edge consistent, also call \fn{Revise}$((Y),X)$. \textbf{Cost:} $O(k^2)$ for domains of size $k$, since each value of $X$ may be checked against every value of $Y$.
+
+\textbf{Why it is safe} \added. In a solution, $X$ and $Y$ both get values, and the pair is in $R_{XY}$. A value of $X$ with no partner in $Y$ cannot be in any solution. So \fn{Revise} \textbf{never deletes a solution}.
+
+\Needspace{7\baselineskip}
+\subsection{One pass is not enough}
+\src{50--51} Take a chain $x$--$y$--$z$--$w$. Call \fn{Revise} once in each direction for each edge.
+\begin{center}
+\begin{minipage}{0.48\linewidth}\centering \begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-0.29,-1.01) rectangle (0.29,1.01);\node[font=\small,text=ink] at (0.00,1.21){$x$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (1.81,-1.01) rectangle (2.39,1.01);\node[font=\small,text=ink] at (2.10,1.21){$y$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (3.91,-1.01) rectangle (4.49,1.01);\node[font=\small,text=ink] at (4.20,1.21){$z$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (6.01,-1.01) rectangle (6.59,1.01);\node[font=\small,text=ink] at (6.30,1.21){$w$};
+\draw[black!65] (0.00,0.69)--(2.10,0.23);
+\draw[black!65] (0.00,0.23)--(2.10,-0.69);
+\draw[black!65] (0.00,-0.69)--(2.10,0.23);
+\draw[black!65] (0.00,-0.69)--(2.10,-0.23);
+\draw[black!65] (2.10,0.23)--(4.20,0.69);
+\draw[black!65] (2.10,-0.23)--(4.20,0.23);
+\draw[black!65] (2.10,-0.69)--(4.20,-0.69);
+\draw[black!65] (4.20,0.23)--(6.30,0.23);
+\draw[black!65] (4.20,-0.23)--(6.30,0.23);
+\node[v] at (0.00,0.69){1};
+\node[v] at (0.00,0.23){2};
+\node[v] at (0.00,-0.23){3};
+\node[v] at (0.00,-0.69){4};
+\node[v] at (2.10,0.69){1};
+\node[v] at (2.10,0.23){2};
+\node[v] at (2.10,-0.23){3};
+\node[v] at (2.10,-0.69){4};
+\node[v] at (4.20,0.69){1};
+\node[v] at (4.20,0.23){2};
+\node[v] at (4.20,-0.23){3};
+\node[v] at (4.20,-0.69){4};
+\node[v] at (6.30,0.69){1};
+\node[v] at (6.30,0.23){2};
+\node[v] at (6.30,-0.23){3};
+\node[v] at (6.30,-0.69){4};
+\end{tikzpicture}\par\smallskip\textbf{Start}\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering \begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-0.29,-1.01) rectangle (0.29,1.01);\node[font=\small,text=ink] at (0.00,1.21){$x$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (1.81,-1.01) rectangle (2.39,1.01);\node[font=\small,text=ink] at (2.10,1.21){$y$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (3.91,-1.01) rectangle (4.49,1.01);\node[font=\small,text=ink] at (4.20,1.21){$z$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (6.01,-1.01) rectangle (6.59,1.01);\node[font=\small,text=ink] at (6.30,1.21){$w$};
+\draw[black!65] (0.00,0.69)--(2.10,0.23);
+\draw[black!65] (0.00,0.23)--(2.10,-0.69);
+\draw[black!65] (0.00,-0.69)--(2.10,0.23);
+\draw[black!65] (0.00,-0.69)--(2.10,-0.23);
+\draw[black!30,dotted] (2.10,0.23)--(4.20,0.69);
+\draw[black!65] (2.10,-0.23)--(4.20,0.23);
+\draw[black!30,dotted] (2.10,-0.69)--(4.20,-0.69);
+\draw[black!65] (4.20,0.23)--(6.30,0.23);
+\draw[black!30,dotted] (4.20,-0.23)--(6.30,0.23);
+\node[v] at (0.00,0.69){1};
+\node[v] at (0.00,0.23){2};
+\node[v,draw=black!30,text=black!40] at (0.00,-0.23){3};\draw[warnc,thick] (-0.17,-0.40)--(0.17,-0.06);
+\node[v] at (0.00,-0.69){4};
+\node[v,draw=black!30,text=black!40] at (2.10,0.69){1};\draw[warnc,thick] (1.93,0.52)--(2.27,0.86);
+\node[v] at (2.10,0.23){2};
+\node[v] at (2.10,-0.23){3};
+\node[v] at (2.10,-0.69){4};
+\node[v,draw=black!30,text=black!40] at (4.20,0.69){1};\draw[warnc,thick] (4.03,0.52)--(4.37,0.86);
+\node[v] at (4.20,0.23){2};
+\node[v,draw=black!30,text=black!40] at (4.20,-0.23){3};\draw[warnc,thick] (4.03,-0.40)--(4.37,-0.06);
+\node[v,draw=black!30,text=black!40] at (4.20,-0.69){4};\draw[warnc,thick] (4.03,-0.86)--(4.37,-0.52);
+\node[v,draw=black!30,text=black!40] at (6.30,0.69){1};\draw[warnc,thick] (6.13,0.52)--(6.47,0.86);
+\node[v] at (6.30,0.23){2};
+\node[v,draw=black!30,text=black!40] at (6.30,-0.23){3};\draw[warnc,thick] (6.13,-0.40)--(6.47,-0.06);
+\node[v,draw=black!30,text=black!40] at (6.30,-0.69){4};\draw[warnc,thick] (6.13,-0.86)--(6.47,-0.52);
+\end{tikzpicture}\par\smallskip\textbf{After one cycle of 6 calls}\end{minipage}
+\end{center}
+When $z$ and $y$ were compared, $y=2$ and $y=4$ still had partners in $z$. Later, \fn{Revise}$((z),w)$ deleted those partners. So now $y=2$ and $y=4$ have no support, and another cycle is needed.
+
+\added{} Carrying on: cycle 2 deletes $y=2$ and $y=4$, cycle 3 deletes $x=1$ and $x=2$, and cycle 4 finds nothing to do. What is left is $x=4$, $y=3$, $z=2$, $w=2$, which is the only solution.
+
+\Needspace{12\baselineskip}
+\subsection{Algorithm AC-1}
+\begin{algorithmic}[1]
+\Function{AC-1}{$X,D,C$}
+\Repeat
+\For{each edge $(X,Y)$ in the constraint graph}
+\State \Call{Revise}{$(X),Y$}
+\State \Call{Revise}{$(Y),X$}
+\EndFor
+\Until{no domain changes in the cycle}
+\EndFunction
+\end{algorithmic}
+\src{52} \textbf{Complexity:} $O(nek^3)$ for $n$ variables, $e$ edges and domains of size $k$.
+\begin{itemize}
+\item One cycle makes $2e$ calls of $O(k^2)$ each: $O(ek^2)$.
+\item In the worst case each cycle deletes only \emph{one} value. There are $nk$ values, so at most about $nk$ cycles.
+\item Together, $nk\times ek^2=nek^3$.
+\end{itemize}
+In the best case the network is already arc consistent, and one cycle is enough.
+
+\Needspace{7\baselineskip}
+\subsection{Trace: the small map}
+\src{56--60} The deletions, in the order shown on the slides:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Call} & \textbf{Deleted} & \textbf{Why}\\\midrule
+\fn{Revise}$((D),E)$ & r from D & E has only r\\
+\fn{Revise}$((D),C)$ & b from D & C has only b\\
+\fn{Revise}$((B),C)$ & b from B & C has only b\\
+\fn{Revise}$((B),D)$ & g from B & D now has only g\\\bottomrule
+\end{tabular}\end{center}
+The result is A \{b, g\}, B \{r\}, C \{b\}, D \{g\}, E \{r\}. Any order of variables now gives a solution \textbf{without backtracking}. \src{60}
+
+\textbf{This does not always happen} \added. The seven-region map of Lecture 11.4 is \emph{already} arc consistent: AC-1 makes 20 calls and deletes nothing. Yet Backtracking wastes 31 nodes on G=w. Arc consistency looks at two variables at a time, and there the problem needs more.
+
+\Needspace{7\baselineskip}
+\subsection{Consistency is reasoning}
+\src{61, T 16:57} Take the knowledge base $\{P,\ P\supset Q,\ Q\supset R,\ R\supset S\}$. As a network, $P$ has only T, and each implication allows (T,T), (F,T) and (F,F).
+\begin{center}
+\begin{minipage}{0.48\linewidth}\centering \begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-0.29,-0.09) rectangle (0.29,0.55);\node[font=\small,text=ink] at (0.00,0.75){$P$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (1.71,-0.55) rectangle (2.29,0.55);\node[font=\small,text=ink] at (2.00,0.75){$Q$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (3.71,-0.55) rectangle (4.29,0.55);\node[font=\small,text=ink] at (4.00,0.75){$R$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (5.71,-0.55) rectangle (6.29,0.55);\node[font=\small,text=ink] at (6.00,0.75){$S$};
+\draw[black!65] (0.00,0.23)--(2.00,0.23);
+\draw[black!65] (2.00,-0.23)--(4.00,-0.23);
+\draw[black!65] (2.00,-0.23)--(4.00,0.23);
+\draw[black!65] (2.00,0.23)--(4.00,0.23);
+\draw[black!65] (4.00,-0.23)--(6.00,-0.23);
+\draw[black!65] (4.00,-0.23)--(6.00,0.23);
+\draw[black!65] (4.00,0.23)--(6.00,0.23);
+\node[v] at (0.00,0.23){T};
+\node[v] at (2.00,0.23){T};
+\node[v] at (2.00,-0.23){F};
+\node[v] at (4.00,0.23){T};
+\node[v] at (4.00,-0.23){F};
+\node[v] at (6.00,0.23){T};
+\node[v] at (6.00,-0.23){F};
+\end{tikzpicture}\par\smallskip\textbf{Start}\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering \begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-0.29,-0.09) rectangle (0.29,0.55);\node[font=\small,text=ink] at (0.00,0.75){$P$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (1.71,-0.55) rectangle (2.29,0.55);\node[font=\small,text=ink] at (2.00,0.75){$Q$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (3.71,-0.55) rectangle (4.29,0.55);\node[font=\small,text=ink] at (4.00,0.75){$R$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (5.71,-0.55) rectangle (6.29,0.55);\node[font=\small,text=ink] at (6.00,0.75){$S$};
+\draw[black!65] (0.00,0.23)--(2.00,0.23);
+\draw[black!30,dotted] (2.00,-0.23)--(4.00,-0.23);
+\draw[black!30,dotted] (2.00,-0.23)--(4.00,0.23);
+\draw[black!65] (2.00,0.23)--(4.00,0.23);
+\draw[black!30,dotted] (4.00,-0.23)--(6.00,-0.23);
+\draw[black!30,dotted] (4.00,-0.23)--(6.00,0.23);
+\draw[black!65] (4.00,0.23)--(6.00,0.23);
+\node[v] at (0.00,0.23){T};
+\node[v] at (2.00,0.23){T};
+\node[v,draw=black!30,text=black!40] at (2.00,-0.23){F};\draw[warnc,thick] (1.83,-0.40)--(2.17,-0.06);
+\node[v] at (4.00,0.23){T};
+\node[v,draw=black!30,text=black!40] at (4.00,-0.23){F};\draw[warnc,thick] (3.83,-0.40)--(4.17,-0.06);
+\node[v] at (6.00,0.23){T};
+\node[v,draw=black!30,text=black!40] at (6.00,-0.23){F};\draw[warnc,thick] (5.83,-0.40)--(6.17,-0.06);
+\end{tikzpicture}\par\smallskip\textbf{Arc consistent}\end{minipage}
+\end{center}
+\fn{Revise}$((Q),P)$ deletes F from $Q$, because the only value of $P$ is T, and (T,F) is not allowed. The same then happens to $R$ and $S$. The result says that $Q$, $R$ and $S$ are all true: exactly what \textbf{modus ponens} gives.
+
+\Needspace{7\baselineskip}
+\subsection{Exercise 1: is 6-queens arc consistent?}
+\src{54, T 13:48} ``Are the above networks arc-consistent?''
+
+\textbf{Solution} \added. \textbf{Yes, both.}
+\begin{itemize}
+\item \emph{One variable per column.} A queen attacks at most \textbf{3} squares in any other column: one in its row and two on its diagonals. Every column has 6 squares, so at least 3 are free. Every value has a partner.
+\item \emph{One variable per square.} If a square is Q, every other square can be nil. If it is nil, every other square can also be nil. (This assumes that the pair (nil, nil) is in the relation.)
+\end{itemize}
+So AC-1 deletes nothing here, and we still have to search.
+
+\Needspace{7\baselineskip}
+\subsection{Exercise 2: the block}
+\src{53, T 12:38} Apply arc consistency to the block of Lecture 11.2.
+
+\textbf{Solution} \added, by code:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Junction} & \textbf{Labels left} & \textbf{Deleted}\\\midrule
+$V_1,V_5,V_6$ (W) & $(-,+,-)$ $(\leftarrow,+,\leftarrow)$ & $(+,-,+)$\\
+$V_2,V_3$ (L) & $(\leftarrow,\leftarrow)$ $(\leftarrow,-)$ $(-,\leftarrow)$ & $(\rightarrow,\rightarrow)$ $(\rightarrow,+)$ $(+,\rightarrow)$\\
+$V_4$ (Y) & $(+,+,+)$ & all the others, \textbf{including} $(-,-,-)$\\\bottomrule
+\end{tabular}\end{center}
+\textbf{How it starts.} $V_5$ has no label with $\rightarrow$, so $V_3$ loses $(\rightarrow,\rightarrow)$ and $(\rightarrow,+)$. Now $V_3$ has no $+$ in second place, so $V_1$ loses $(+,-,+)$, and its middle line $b$ must be $+$. The same happens at $V_5$ and $V_6$. So all three lines at $V_4$ are $+$.
+
+\textbf{Three complete labellings remain.} The block floats free (all outer lines are arrows), rests on a surface ($a$ and $c$ are $-$), or is attached to something behind it ($d$, $e$ and $h$ are $-$).
+\begin{warn}{Slide 53 keeps one label too many}
+The slide shows $(-,-,-)$ in black at $V_4$, and the lecturer says that $V_4$ can be ``plus plus plus or minus minus minus'' \src{T 12:38}. But the slide itself deletes $(+,-,+)$ at $V_1$. Then line $b$ can only be $+$ at $V_1$, so $(-,-,-)$ has no partner and must go. Only $(+,+,+)$ is left.
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Deleting from $Y$ when calling \fn{Revise}$((X),Y)$. Only $X$ changes.
+\item Stopping AC-1 after a cycle in which something changed. It needs one more cycle with \emph{no} change.
+\item Believing that an arc consistent network must have a solution. Three regions that all touch, each with colours \{1, 2\}, are arc consistent but cannot be coloured.
+\end{itemize}
+
+\newpage
+\section{Lecture 11.6: Constraint propagation}
+\begin{idea}
+AC-1 repeats every call when anything changes. \textbf{AC-3} is smarter: when the domain of $P$ shrinks, only $P$'s \emph{neighbours} can be affected, so only those arcs are checked again. Stronger forms of consistency remove more backtracking, but cost more. \src{62--72}
+\end{idea}
+\textbf{Link to the previous lecture.} The goal is the same as AC-1's. Only the bookkeeping is better.
+
+\Needspace{7\baselineskip}
+\subsection{What a deletion can break}
+\src{62, T 02:08} In the seven-region map, suppose \fn{Revise}$((B),C)$ deletes $b$ from $B$. That $b$ may have been the \emph{only} support for some value of A or of E. So call \fn{Revise}$((A),B)$ and \fn{Revise}$((E),B)$ again. Nothing else needs attention. If A changes, the effect passes on to \emph{its} neighbours. This is \textbf{constraint propagation}.
+
+\Needspace{18\baselineskip}
+\subsection{Algorithm AC-3}
+\begin{algorithmic}[1]
+\Function{AC-3}{$X,D,C$}
+\State $Q\gets[\,]$
+\For{each edge $(N,M)$ in the constraint graph}
+\State $Q\gets Q\mathbin{+\!\!+}[(N,M),(M,N)]$
+\EndFor
+\While{$Q$ is not empty}
+\State $(P,T)\gets$ head $Q$; \quad $Q\gets$ tail $Q$
+\State \Call{Revise}{$(P),T$}
+\If{$D_P$ has changed}
+\For{each $R\neq T$ with $(R,P)$ in the constraint graph}
+\State $Q\gets Q\mathbin{+\!\!+}[(R,P)]$
+\EndFor
+\EndIf
+\EndWhile
+\EndFunction
+\end{algorithmic}
+\src{63} \textbf{Read the pair as} ``check $P$ against $T$''. After $P$ changes, we add $(R,P)$: check each neighbour $R$ \emph{against} $P$.
+
+\textbf{Why leave out $T$?} \added{} The deleted values of $P$ were deleted because they had \emph{no} partner in $T$. So they supported nothing in $T$, and $T$ cannot be affected.
+
+\textbf{Complexity: $O(ek^3)$} \src{63, T 04:32}
+\begin{itemize}
+\item An arc $(R,P)$ is put back only when $P$ loses a value. $P$ has $k$ values, so this happens at most $k$ times.
+\item There are $2e$ arcs, so there are $O(ek)$ calls to \fn{Revise}.
+\item Each costs $O(k^2)$. Total: $O(ek\times k^2)=O(ek^3)$.
+\end{itemize}
+Compared with AC-1, the factor $n$ has gone. There is also an algorithm \textbf{AC-4}, not covered in the course, with $O(ek^2)$. \src{T 17:16}
+
+\Needspace{7\baselineskip}
+\subsection{The lecture's exercise: how many calls?}
+\src{64, T 08:30} Run AC-1 and AC-3 on this matching diagram, and count the calls to \fn{Revise}.
+\begin{center}\begin{tikzpicture}[v/.style={circle,draw=black!70,fill=white,minimum size=0.4cm,inner sep=0pt,font=\scriptsize}]
+\draw[black!35,fill=soft,rounded corners=0.28cm] (-1.01,2.31) rectangle (1.01,2.89);\node[font=\small,text=ink] at (-1.23,2.60){$z$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (6.39,2.61) rectangle (8.41,3.19);\node[font=\small,text=ink] at (6.17,2.90){$y$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (2.59,0.11) rectangle (4.61,0.69);\node[font=\small,text=ink] at (2.37,0.40){$x$};
+\draw[black!35,fill=soft,rounded corners=0.28cm] (2.59,-1.79) rectangle (4.61,-1.21);\node[font=\small,text=ink] at (2.37,-1.50){$w$};
+\draw[black!65] (2.91,0.40)--(7.17,2.90);
+\draw[black!65] (3.37,0.40)--(7.63,2.90);
+\draw[black!65] (3.83,0.40)--(8.09,2.90);
+\draw[black!65] (4.29,0.40)--(8.09,2.90);
+\draw[black!65] (6.71,2.90) to[bend left=-22] (-0.69,2.60);
+\draw[black!65] (7.17,2.90) to[bend left=-22] (0.23,2.60);
+\draw[black!65] (7.63,2.90) to[bend left=-22] (-0.23,2.60);
+\draw[black!65] (8.09,2.90) to[bend left=-22] (-0.69,2.60);
+\draw[black!65] (2.91,0.40)--(0.69,2.60);
+\draw[black!65] (3.37,0.40)--(0.23,2.60);
+\draw[black!65] (3.83,0.40)--(-0.23,2.60);
+\draw[black!65] (4.29,0.40)--(-0.69,2.60);
+\draw[black!65] (2.91,0.40)--(3.37,-1.50);
+\draw[black!65] (3.37,0.40)--(3.83,-1.50);
+\draw[black!65] (3.83,0.40)--(4.29,-1.50);
+\draw[black!65] (4.29,0.40)--(2.91,-1.50);
+\node[v] at (-0.69,2.60){a};
+\node[v] at (-0.23,2.60){b};
+\node[v] at (0.23,2.60){c};
+\node[v] at (0.69,2.60){d};
+\node[v] at (6.71,2.90){A};
+\node[v] at (7.17,2.90){B};
+\node[v] at (7.63,2.90){C};
+\node[v] at (8.09,2.90){D};
+\node[v] at (2.91,0.40){1};
+\node[v] at (3.37,0.40){2};
+\node[v] at (3.83,0.40){3};
+\node[v] at (4.29,0.40){4};
+\node[v] at (2.91,-1.50){5};
+\node[v] at (3.37,-1.50){6};
+\node[v] at (3.83,-1.50){7};
+\node[v] at (4.29,-1.50){8};
+\end{tikzpicture}\end{center}
+\begin{warn}{The queue on slide 64 does not match its diagram}
+The slide says to start with $(x,y),(y,x),(y,z),(z,y),(z,w),(w,z)$. But the picture has \textbf{no lines between $z$ and $w$}. It has lines between \textbf{$x$ and $w$}, and between \textbf{$x$ and $z$}. I use the edges as drawn, with the queue
+\[(x,y),(y,x),(y,z),(z,y),(x,z),(z,x),(x,w),(w,x).\]
+\end{warn}
+\textbf{Answer} \added
+\begin{center}\small
+\begin{tabular}{@{}lccl@{}}\toprule
+& \textbf{AC-1} & \textbf{AC-3} & \textbf{Domains at the end}\\\midrule
+\textbf{Edges as drawn} (8 arcs) & \textbf{32} (4 cycles) & \textbf{20} & $x=4$, $y=D$, $z=a$, $w=5$\\\midrule
+Queue exactly as printed & 12 (2 cycles) & 18 & AC-1 stops too early: $x=1$ still has no partner in $z$\\
+Ignoring the $x$--$z$ lines & 12 (2 cycles) & 7 & only $A$ and $d$ are deleted\\\bottomrule
+\end{tabular}\end{center}
+If an assignment gives a different number, check which edges it uses. In the exam, \textbf{write down the arcs you start with}.
+
+\textbf{AC-1, cycle by cycle:} cycle 1 deletes $A,d,1,6$; cycle 2 deletes $B,c,2,7$; cycle 3 deletes $C,b,3,8$; cycle 4 deletes nothing. That is $4\times8=32$ calls.
+
+\textbf{AC-3, call by call:}
+\begin{center}\small\begin{tabular}{@{}cllll@{}}\toprule
+\textbf{Call} & \textbf{Arc} & \textbf{Deleted} & \textbf{Added to the queue} & \textbf{Domains after}\\\midrule
+1 & $(x,y)$ & -- & -- & \\
+2 & $(y,x)$ & A from $y$ & $(z,y)$ & $x$: 1234, $y$: BCD, $z$: abcd, $w$: 5678\\
+3 & $(y,z)$ & -- & -- & \\
+4 & $(z,y)$ & d from $z$ & $(x,z)$ & $x$: 1234, $y$: BCD, $z$: abc, $w$: 5678\\
+5 & $(x,z)$ & 1 from $x$ & $(y,x)$, $(w,x)$ & $x$: 234, $y$: BCD, $z$: abc, $w$: 5678\\
+6 & $(z,x)$ & -- & -- & \\
+7 & $(x,w)$ & -- & -- & \\
+8 & $(w,x)$ & 6 from $w$ & -- & $x$: 234, $y$: BCD, $z$: abc, $w$: 578\\
+9 & $(z,y)$ & -- & -- & \\
+10 & $(x,z)$ & -- & -- & \\
+11 & $(y,x)$ & B from $y$ & $(z,y)$ & $x$: 234, $y$: CD, $z$: abc, $w$: 578\\
+12 & $(w,x)$ & -- & -- & \\
+13 & $(z,y)$ & c from $z$ & $(x,z)$ & $x$: 234, $y$: CD, $z$: ab, $w$: 578\\
+14 & $(x,z)$ & 2 from $x$ & $(y,x)$, $(w,x)$ & $x$: 34, $y$: CD, $z$: ab, $w$: 578\\
+15 & $(y,x)$ & C from $y$ & $(z,y)$ & $x$: 34, $y$: D, $z$: ab, $w$: 578\\
+16 & $(w,x)$ & 7 from $w$ & -- & $x$: 34, $y$: D, $z$: ab, $w$: 58\\
+17 & $(z,y)$ & b from $z$ & $(x,z)$ & $x$: 34, $y$: D, $z$: a, $w$: 58\\
+18 & $(x,z)$ & 3 from $x$ & $(y,x)$, $(w,x)$ & $x$: 4, $y$: D, $z$: a, $w$: 58\\
+19 & $(y,x)$ & -- & -- & \\
+20 & $(w,x)$ & 8 from $w$ & -- & $x$: 4, $y$: D, $z$: a, $w$: 5\\
+\bottomrule\end{tabular}\end{center}
+The deletions run round the triangle $y\to z\to x\to y$, losing one value each time, like falling dominoes. Only one value is left in each domain, and it is the \textbf{only solution}. Nobody had to search.
+
+\textbf{On the other networks} \added
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}\toprule
+\textbf{Network} & \textbf{AC-1 calls} & \textbf{AC-3 calls}\\\midrule
+Chain, slide 51 & 24 & 10\\
+Small map, slide 56 & 30 & 18\\
+Logic example, slide 61 & 12 & 8\\
+Seven-region map, slide 45 (nothing to delete) & 20 & 20\\\bottomrule
+\end{tabular}\end{center}
+
+\Needspace{43\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def revise(D, R, x, y):
+    """Delete from D[x] the values with no partner in D[y]."""
+    gone = [a for a in D[x] if not any((a, b) in R[x, y] for b in D[y])]
+    D[x] = [a for a in D[x] if a not in gone]
+    return bool(gone)
+
+def both_ways(edges):
+    return [arc for x, y in edges for arc in ((x, y), (y, x))]
+
+def ac1(D, R, edges):
+    calls, changed = 0, True
+    while changed:
+        changed = False
+        for x, y in both_ways(edges):
+            calls += 1
+            changed = revise(D, R, x, y) or changed
+    return calls
+
+def ac3(D, R, edges):
+    arcs, calls = both_ways(edges), 0
+    queue = list(arcs)
+    while queue:
+        p, t = queue.pop(0)
+        calls += 1
+        if revise(D, R, p, t):
+            queue += [(r, q) for r, q in arcs if q == p and r != t]
+    return calls
+
+pairs = {("x", "y"): "1B 2C 3D 4D", ("y", "z"): "Aa Da Bc Cb",
+         ("x", "z"): "1d 2c 3b 4a", ("x", "w"): "16 27 38 45"}
+R = {}
+for (x, y), text in pairs.items():
+    R[x, y] = {tuple(p) for p in text.split()}
+    R[y, x] = {(b, a) for a, b in R[x, y]}
+for algorithm in (ac1, ac3):
+    D = {"x": list("1234"), "y": list("ABCD"),
+         "z": list("abcd"), "w": list("5678")}
+    print(algorithm(D, R, list(pairs)), D)
+# 32 {'x': ['4'], 'y': ['D'], 'z': ['a'], 'w': ['5']}
+# 20 {'x': ['4'], 'y': ['D'], 'z': ['a'], 'w': ['5']}
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{The Waltz algorithm}
+\src{66, T 12:25} David Waltz extended Huffman's work to objects with cracks and shadows, and corners with more than three edges. The number of line labels went from 4 to over 50, and the valid junctions from 18 to thousands. His algorithm passes labels from junction to junction, and lies somewhere between AC-1 and AC-3. In the end most junctions keep only one or two labels, and the shadows and cracks can be removed.
+
+\Needspace{7\baselineskip}
+\subsection{i-consistency}
+\src{67, T 17:16} A network is \textbf{$i$-consistent} if any consistent assignment to any $i-1$ variables can be extended to any $i$th variable.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+$i$ & \textbf{Also called} & \textbf{In the matching diagram}\\\midrule
+1 & node consistency & Each value is allowed on its own. For example, $P$ keeps only T if we are told that $P$ is true\\
+2 & arc consistency & Every value has a line into each neighbouring domain\\
+3 & path consistency & Every line can be completed to a \textbf{triangle} with a third variable\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Strongly $n$-consistent} means $n$-consistent, $(n-1)$-consistent, and so on down to 1. With $n$ variables, search then needs \textbf{no backtracking at all}.
+
+\textbf{The trade-off.} More consistency means less backtracking, but enforcing it costs time. In practice, a solver looks for a balance. \src{T 17:16}
+
+\textbf{The lecturer's question: is the exercise network path consistent?} \src{T 17:16} \textbf{No.} Take the line $1$--$B$ between $x$ and $y$. In $z$, 1 goes only with $d$, and $B$ only with $c$. No value of $z$ completes a triangle. \added{} In fact only one of the four $x$--$y$ lines extends: $4$--$D$, with $a$. That is why there is exactly one solution.
+
+\Needspace{7\baselineskip}
+\subsection{A first look at lookahead}
+\src{68--72, T 24:55} Instead of pruning only before the search, prune \emph{during} it. \textbf{Forward checking} removes, after each choice, the values it rules out in the \emph{future} variables. On 6-queens, one queen per row:
+\begin{center}
+\begin{tikzpicture}[x=0.5cm,y=0.5cm]
+\foreach \c in {0,...,5}\foreach \r in {0,...,5}{\pgfmathtruncatemacro\p{mod(\c+\r,2)}\ifnum\p=1 \fill[black!8] (\c,-\r) rectangle ++(1,-1);\fi}
+\draw[black!50] (0,0) grid[step=1] (6,-6);
+\foreach \c/\r/\n in {0/0/1,2/1/2,4/2/3,1/3/4}\node[font=\small\bfseries,text=ink] at (\c+.5,-\r-.5){Q\n};
+\foreach \c in {0,2,4,5}\node[black!55] at (\c+.5,-4.5){$\times$};\foreach \c in {1}\node[black!55] at (\c+.5,-4.5){$\times$};
+\foreach \c in {0,...,5}\node[warnc] at (\c+.5,-5.5){$\times$};
+\foreach \c/\l in {0/a,1/b,2/c,3/d,4/e,5/f}\node[font=\footnotesize] at (\c+.5,.45){\l};
+\foreach \r in {1,...,6}\node[font=\footnotesize] at (-.4,-\r+.5){\r};
+\node[anchor=west,text width=8.2cm,font=\small] at (7.2,-3){With queens on a1, c2, e3 and b4, row 6 has no free square. Backtracking would still try row 5 first. Forward checking sees the empty row \textbf{at once}, gives up b4 (the only choice in row 4), and moves queen 3 to f3.};
+\end{tikzpicture}\end{center}
+Week 12 gives the algorithm.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Adding $(P,R)$ instead of $(R,P)$ after $P$ changes. The neighbours must be checked \emph{against} $P$.
+\item Adding arcs when nothing was deleted. No change, no propagation.
+\item Expecting AC-1 and AC-3 to give different domains. The result is always the same; only the number of calls differs.
+\end{itemize}
+\begin{warn}{Slips in the transcript}
+\begin{itemize}
+\item \textbf{T 04:32} ends by giving AC-3 as ``order e k squared''. The slide, and the calculation, give $O(ek^{\mathbf3})$.
+\item \textbf{T 08:30} says ``try out both AC 1 and AC 2''. The slide asks for \textbf{AC-1 and AC-3}.
+\item \textbf{T 26:55} puts the first queen in the top \emph{right} corner. On the slide it is at the top \textbf{left}, a1.
+\end{itemize}
+\end{warn}
+\textbf{Try it yourself.} The Week 11 app, \texttt{arc\_consistency\_stepper.html}, runs AC-1 and AC-3 on all the networks above, or on your own.
+
+\newpage
+\section{Week 11: comparing the algorithms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+& \textbf{Backtracking} & \textbf{AC-1} & \textbf{AC-3}\\\midrule
+Purpose & Find a solution & Prune the domains & Prune the domains\\
+Method & Depth first, one variable at a time & Call \fn{Revise} on all arcs; repeat until a cycle changes nothing & A queue of arcs; after a change, add the neighbours' arcs\\
+Time & $O(k^n)$ \added & $O(nek^3)$ & $O(ek^3)$\\
+Finds a solution alone? & Yes, if there is one & Only if every domain shrinks to one value & Same\\
+Can prove there is none? & Yes & Only if a domain becomes empty & Same\\
+Loses solutions? & No & No & No\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\toprule
+\textbf{Consistency} & \textbf{Looks at} & \textbf{Deletes} & \textbf{Algorithms}\\\midrule
+Node (1) & one variable & values & --\\
+Arc (2) & pairs & values & AC-1, AC-3, AC-4\\
+Path (3) & triples & \emph{pairs} of values \added & PC-2\\
+Strong $n$ & everything & -- & search needs no backtracking\\\bottomrule
+\end{tabular}\end{center}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Problem} & \textbf{Variables and domains} & \textbf{Constraints}\\\midrule
+Map colouring & regions; colours & touching regions differ\\
+$N$-queens & columns; rows & no two attack each other\\
+Line drawings & junctions; allowed labels & a shared line has one label\\
+Diagnosis & values on wires, and $ok$ of each part & what each working part does\\
+Logic & propositions; \{T, F\} & each implication\\\bottomrule
+\end{tabular}\end{center}
+
+\newpage
+\section{Week 11: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{CSP} $=\langle X,D,C\rangle$. A constraint has a \emph{scope} and a relation (allowed tuples). A \emph{solution} assigns every variable and satisfies every constraint. $\rho$ = all solutions.
+
+\textbf{Two pictures.} Constraint graph: nodes are variables. Matching diagram: nodes are values, and lines are allowed pairs. No edge in the constraint graph = everything allowed.
+
+\textbf{Line drawings.} $+$ convex, $-$ concave, arrow = boundary with material on the right. Junctions Y, W, T, L; 18 types (slide lists 20). Shared lines must agree.
+
+\textbf{Diagnosis.} $ok(M)\supset$ behaviour. Conflict: at least one is broken. Diagnosis: minimal \textbf{hitting set} of the conflicts. Example: $\langle M_1,M_2,A_1\rangle$ and $\langle M_1,M_3,A_1,A_2\rangle$ give $\{M_1\},\{A_1\},\{M_2,M_3\},\{M_2,A_2\}$.
+
+\textbf{Backtracking.} Depth first. Try the next untried value; if none is consistent, go to the previous variable. Stops when $i=0$ (fail) or $i=N+1$ (solution).
+
+\textbf{Revise$((X),Y)$.} Delete each $a\in D_X$ with no partner in $D_Y$. Changes only $X$. $O(k^2)$. Never loses a solution.
+
+\textbf{AC-1.} All arcs, both directions, until a full cycle has no change. $O(nek^3)$.
+
+\textbf{AC-3.} Queue of arcs. Pop $(P,T)$, call \fn{Revise}$((P),T)$. If $D_P$ changed, add $(R,P)$ for every neighbour $R\ne T$. $O(ek^3)$.
+
+\textbf{$i$-consistency.} 1 node, 2 arc, 3 path (every line extends to a triangle). Strong $n$-consistency: no backtracking. More consistency, less search, but more work.
+
+\textbf{Less search:} most connected first; smallest domain first; consistency before search; lookahead during search; lookback after a dead end; remember nogoods.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item changing $Y$ in \fn{Revise}$((X),Y)$;
+\item adding $(P,R)$ instead of $(R,P)$ in AC-3;
+\item forgetting AC-1's last cycle, the one with no change, when counting calls;
+\item saying that an arc consistent network must have a solution.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} $D_X=\{1,2,3\}$ and $D_Y=\{2,3,4\}$. Write the constraint $X+Y=5$ in extension form. Which values survive \fn{Revise}$((X),Y)$ and \fn{Revise}$((Y),X)$?
+\item \textbf{(Easy)} Model this as a CSP: three exams, Maths, Physics and Art, go into the slots Monday, Tuesday and Wednesday. No two share a slot. Maths is before Physics. Art is not on Monday. List all solutions.
+\item \textbf{(Easy)} What is the difference between a missing edge in a constraint graph and a missing line in a matching diagram?
+\item \textbf{(Medium)} Trace Backtracking on 4-queens (variables are the columns a--d, values are the rows 1--4 in order) until the first solution. How many values are assigned in all?
+\item \textbf{(Medium)} $X<Y$ and $Y<Z$, and every domain is $\{1,2,3,4\}$. Run AC-3 starting with $(X,Y),(Y,X),(Y,Z),(Z,Y)$. Give the final domains and the number of calls. How many calls does AC-1 make?
+\item \textbf{(Medium)} Show by an example that an arc consistent network may have no solution. Is your example path consistent?
+\item \textbf{(Medium)} A device has components A, B, C and D, with conflicts $\langle A,B\rangle$, $\langle B,C\rangle$ and $\langle A,C,D\rangle$. Find all minimal diagnoses.
+\item \textbf{(Exam)} Regions P \{r, g\}, Q \{r\}, R \{r, g, b\} and S \{g, b\}. P touches Q; R touches P, Q and S. Run AC-3 with the edges in the order PQ, PR, QR, RS, each in both directions. Show the deletions and the arcs added. Is any search needed afterwards?
+\item \textbf{(Exam)} (a) Prove that AC-3 never removes a value that is part of a solution. (b) Derive its complexity. (c) Why does it not add $(T,P)$ after \fn{Revise}$((P),T)$ changes $D_P$?
+\item \textbf{(Exam)} True or false? Give a reason. (a) AC-1 and AC-3 may end with different domains. (b) If arc consistency empties a domain, the CSP has no solution. (c) If every domain has at least one value after AC-3, the CSP has a solution. (d) In diagnosis, a conflict lists the broken components. (e) Backtracking may assign the same value to the same variable more than once.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and counts by running code.
+
+\textbf{1.} $R=\{\langle1,4\rangle,\langle2,3\rangle,\langle3,2\rangle\}$. Every value of $X$ has a partner, and so does every value of $Y$. Nothing is deleted: the edge is already arc consistent.
+
+\textbf{2.} Variables M, P, A; each domain is \{Mon, Tue, Wed\}. Constraints: $M\ne P$, $M\ne A$, $P\ne A$, $M$ before $P$ (which already implies $M\neq P$), and $A\ne$ Mon, which concerns one variable only. Since Art is not on Monday and Physics cannot be first, \textbf{Maths is on Monday}. Then Physics and Art can take Tuesday and Wednesday either way: \textbf{two solutions}, (Mon, Tue, Wed) and (Mon, Wed, Tue) for (M, P, A).
+
+\textbf{3.} In a constraint graph, a missing edge means that there is no constraint: every pair of values is allowed. In a matching diagram, for two variables that \emph{do} share a constraint, a missing line means that this pair of values is \emph{not} allowed.
+
+\textbf{4.}
+\begin{center}\small
+\begin{tabular}{@{}cll@{}}\toprule
+\textbf{Assigned} & \textbf{Assignment (a, b, c, d)} & \textbf{Next}\\\midrule
+1, 2 & (1), (1, 3) & c has no free row. Back to b\\
+3, 4 & (1, 4), (1, 4, 2) & d has no free row. Back to c, b, a\\
+5, 6 & (2), (2, 4) & \\
+7, 8 & (2, 4, 1), (2, 4, 1, 3) & \textbf{solution}\\\bottomrule
+\end{tabular}\end{center}
+\textbf{8} values are assigned. The solution is a2, b4, c1, d3.
+
+\textbf{5.}
+\begin{center}\small\begin{tabular}{@{}cllll@{}}\toprule
+\textbf{Call} & \textbf{Arc} & \textbf{Deleted} & \textbf{Added to the queue} & \textbf{Domains after}\\\midrule
+1 & $(X,Y)$ & 4 from $X$ & -- & $X$: 123, $Y$: 1234, $Z$: 1234\\
+2 & $(Y,X)$ & 1 from $Y$ & $(Z,Y)$ & $X$: 123, $Y$: 234, $Z$: 1234\\
+3 & $(Y,Z)$ & 4 from $Y$ & $(X,Y)$ & $X$: 123, $Y$: 23, $Z$: 1234\\
+4 & $(Z,Y)$ & 1, 2 from $Z$ & -- & $X$: 123, $Y$: 23, $Z$: 34\\
+5 & $(Z,Y)$ & -- & -- & \\
+6 & $(X,Y)$ & 3 from $X$ & -- & $X$: 12, $Y$: 23, $Z$: 34\\
+\bottomrule\end{tabular}\end{center}
+Final domains: $X=\{1,2\}$, $Y=\{2,3\}$, $Z=\{3,4\}$, after \textbf{6} calls. AC-1 needs \textbf{12}: 3 cycles of 4 calls. In cycle 1 it calls \fn{Revise}$((X),Y)$ before Y loses 4, so X loses 3 only in cycle 2. Cycle 3 confirms that nothing changes.
+
+\textbf{6.} Three regions that all touch, each with domain \{1, 2\}. Every value has a partner in each neighbour (1 goes with 2, and 2 with 1), so the network is arc consistent. But three regions need three colours, so there is no solution. It is \textbf{not} path consistent: the pair $X=1,Y=2$ leaves nothing for $Z$.
+
+\textbf{7.} Each diagnosis must hit all three conflicts.
+\begin{itemize}
+\item One component is not enough: A misses $\langle B,C\rangle$, B misses $\langle A,C,D\rangle$, C misses $\langle A,B\rangle$, and D misses two.
+\item Pairs that work: $\mathbf{\{A,B\}}$, $\mathbf{\{A,C\}}$, $\mathbf{\{B,C\}}$ and $\mathbf{\{B,D\}}$. The others fail: $\{A,D\}$ misses $\langle B,C\rangle$, and $\{C,D\}$ misses $\langle A,B\rangle$.
+\end{itemize}
+Every set of three contains one of these pairs, so these four are all the minimal ones.
+
+\textbf{8.}
+\begin{center}\small\begin{tabular}{@{}cllll@{}}\toprule
+\textbf{Call} & \textbf{Arc} & \textbf{Deleted} & \textbf{Added to the queue} & \textbf{Domains after}\\\midrule
+1 & $(P,Q)$ & r from $P$ & $(R,P)$ & $P$: g, $Q$: r, $R$: rgb, $S$: gb\\
+2 & $(Q,P)$ & -- & -- & \\
+3 & $(P,R)$ & -- & -- & \\
+4 & $(R,P)$ & g from $R$ & $(Q,R)$, $(S,R)$ & $P$: g, $Q$: r, $R$: rb, $S$: gb\\
+5 & $(Q,R)$ & -- & -- & \\
+6 & $(R,Q)$ & r from $R$ & $(P,R)$, $(S,R)$ & $P$: g, $Q$: r, $R$: b, $S$: gb\\
+7 & $(R,S)$ & -- & -- & \\
+8 & $(S,R)$ & b from $S$ & -- & $P$: g, $Q$: r, $R$: b, $S$: g\\
+9 & $(R,P)$ & -- & -- & \\
+10 & $(Q,R)$ & -- & -- & \\
+11 & $(S,R)$ & -- & -- & \\
+12 & $(P,R)$ & -- & -- & \\
+13 & $(S,R)$ & -- & -- & \\
+\bottomrule\end{tabular}\end{center}
+Final domains: \textbf{P = g, Q = r, R = b, S = g}. Every domain has one value, so \textbf{no search is needed}. This is the only solution. (AC-1 makes 16 calls: 2 cycles of 8.)
+
+\textbf{9.} (a) Suppose a solution has $P=a$ and $T=b$. Then $\langle a,b\rangle\in R_{PT}$. At the start all values of all solutions are in the domains. As long as this is true, $b\in D_T$ supports $a$, so \fn{Revise}$((P),T)$ does not delete $a$. So it stays true after every call. AC-3 changes domains only through \fn{Revise}, so no value of a solution is ever deleted.
+
+(b) Each arc $(R,P)$ is on the queue once at the start, and once more each time $D_P$ loses values, which is at most $k$ times. With $2e$ arcs there are at most $2e(k+1)=O(ek)$ calls, each costing $O(k^2)$. In total, $O(ek^3)$.
+
+(c) The deleted values of $P$ had no partner in $D_T$. So they were not supporting any value of $T$, and removing them cannot leave a value of $T$ without support.
+
+\textbf{10.} (a) \textbf{False.} Both delete exactly the values that must go, whatever the order. Only the number of calls differs.
+
+(b) \textbf{True.} Deleted values cannot be in any solution. If none is left for some variable, there is no solution.
+
+(c) \textbf{False.} See question 6.
+
+(d) \textbf{False.} It lists components of which \emph{at least one} is broken.
+
+(e) \textbf{True.} After going back to an earlier variable, later variables start again with full domains. In the seven-region map, $B=b$ is assigned four times.
+
+\end{document}

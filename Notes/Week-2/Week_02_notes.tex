@@ -1,0 +1,1173 @@
+% AI: Search Methods for Problem Solving -- Week 2 notes
+% Compile with: pdflatex Week_02_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=#1,fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 2}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\title{\vspace{-1.6cm}\bfseries Week 2: State Space Search and Blind Search\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+Every Week 2 lecture has both slides and a transcript, so nothing is missing this week. All seven lectures share one slide file, \textit{Week 2 Slide.pptx} (88 slides).
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+2.1 State space search & State Space Search & 1--20\\
+2.2 General search algorithms & General Search Algorithms & 21--37\\
+2.3 Planning and configuration problems & Planning Problems, Configuration Problems & 38--51\\
+2.4 Blind search & Blind Search & 52--61\\
+2.5 A tiny example & A Tiny Example & 62--65\\
+2.6 Analysis of DFS and BFS & Analysis of DFS and BFS & 66--73\\
+2.7 Depth first iterative deepening & Depth First Iterative Deepening & 74--88\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{References.} \src{S6} means slide 6. \src{T 04:00} is a slide-change time printed in the transcript, so the point comes at or after that time. \added{} marks anything that is not in the course material.
+
+\newpage
+\section{Lecture 2.1: State space search}
+
+\begin{idea}
+Many puzzles become the same problem once you describe them as a graph: \textbf{states are nodes and moves are edges}. You supply two functions, \MoveGen{} (what can I do from here?) and \GoalTest{} (am I done?). A general search algorithm can then work on the puzzle without knowing anything else about it. \src{S5--6, T 02:50--04:00}
+\end{idea}
+
+\textbf{Link to the previous lecture.} Lecture 1.7 ended by posing a map colouring puzzle. This lecture starts from that puzzle and builds the framework for solving it. It contains \emph{no search algorithm yet}, so there is no pseudocode, OPEN/CLOSED trace or complexity here. The first algorithm, SimpleSearch1, comes in Lecture 2.2.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}
+\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+State & A snapshot of the situation & A representation of a situation, treated as a node \src{S6}\\
+Start state $S$ & Where you begin & The given state\\
+Goal state $G$ & Where you want to end up & Any state for which \GoalTest{} returns true\\
+Move & One legal action & An edge from a state to a neighbouring state\\
+\MoveGen & ``What can I do from here?'' & A function from one state to the \emph{set} of its neighbours \src{S6}\\
+\GoalTest & ``Am I done?'' & A function from one state to true or false \src{S6}\\
+State space & Everything the moves can lead to & The implicit graph defined by \MoveGen{} \src{S6}\\
+Implicit graph & A map you draw as you walk & A graph never given in full; nodes appear only when \MoveGen{} is called\\
+Search algorithm & The strategy for exploring & A procedure that navigates the state space using these two functions \src{S6}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+In symbols \added: if $\Sigma$ is the set of all states, then
+\[
+\MoveGen:\Sigma\to 2^{\Sigma},\qquad \GoalTest:\Sigma\to\{\text{true},\text{false}\}.
+\]
+
+\subsection{Why use a general method?}
+The lecture gives three ways to colour a map so that no two adjacent regions share a colour \src{S4, T 01:04}:
+\begin{enumerate}
+\item \textbf{Brute force:} try every combination of colours.
+\item \textbf{Informed search:} choose a colour that does not conflict with the neighbours. You might also colour the region with the fewest options first.
+\item \textbf{General search:} describe the problem so that a general algorithm can take it as input.
+\end{enumerate}
+The course follows the third route and adds heuristics to it later. The benefit is reuse: you write the search algorithm once, then plug in each new problem.
+
+\begin{center}
+\begin{tikzpicture}[node distance=7mm and 12mm]
+\node[st,minimum width=4.4cm,minimum height=1cm,align=center] (p) {\textbf{You write, per problem}\\ start state, \MoveGen, \GoalTest};
+\node[start,right=of p,minimum width=4.2cm,minimum height=1cm,align=center] (a) {\textbf{Written once}\\ general search algorithm};
+\node[goal,right=of a,minimum width=3cm,minimum height=1cm,align=center] (o) {goal state, or\\ the path to it};
+\draw[-Latex,thick] (p)--(a);\draw[-Latex,thick] (a)--(o);
+\end{tikzpicture}
+\end{center}
+
+There are two related general approaches \src{S5, T 02:50}:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+& \textbf{State space search} (now) & \textbf{Constraint processing} (end of course)\\\midrule
+You describe & A given state and an operator that chooses moves & Variables, a domain for each, and constraints between subsets of them\\
+You search for & A desired or goal state & A value for every variable that satisfies all the constraints\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{The state space is an implicit graph}
+Nobody hands the algorithm the whole graph. It gets a start state and a way to recognise the goal, and it generates the rest by calling \MoveGen{} \src{S6, T 04:00}. Two things follow:
+\begin{itemize}
+\item \textbf{\MoveGen{} decides the edges.} If you allow different moves, you get a different graph over the same states.
+\item \textbf{Work can be saved.} \added{} Only the part of the graph you visit is ever built. This matters because state spaces can be enormous.
+\end{itemize}
+
+\textbf{The maze picture} \src{S19--20, T 27:30}. From above, you see the whole maze and can trace the route. The search algorithm has no such \emph{bird's eye view}. It sees one node and its neighbours, and must choose. The lecturer compares it to trekking: the village is visible from the peak, but once you are among the trees you no longer know which path leads there.
+
+\subsection{Worked example: the water jug problem}
+\textbf{Problem} \src{S8, T 07:08}. You have jugs of 8, 5 and 3 litres. The 8-litre jug is full and the others are empty. Measure 4 litres. No water may be thrown away.
+
+\textbf{State.} A triple (water in the 8, 5 and 3 litre jugs). The start state is $(8,0,0)$.
+
+\textbf{Moves.} The jugs have no markings, so a pour stops only when \emph{the source is empty} or \emph{the destination is full} \src{T 08:30}. The amount poured is therefore
+\[
+\text{amount}=\min(\text{water in source},\ \text{free space in destination}).
+\]
+From $(8,0,0)$ you can fill the 5-litre jug to get $(3,5,0)$, or the 3-litre jug to get $(5,0,3)$.
+
+\textbf{State space.} Figure~\ref{fig:jug} redraws slides 10 and 11. Solid arrows are reversible moves.
+
+\begin{figure}[htb]
+\centering
+\begin{tikzpicture}[x=1cm,y=1.2cm]
+\node[start] (s) at (4,8.1) {8,0,0};
+\node[st] (l1) at (1,7.2) {3,5,0};\node[st] (l2) at (1,6.2) {3,2,3};\node[st] (l3) at (1,5.2) {6,2,0};
+\node[st] (l4) at (1,4.2) {6,0,2};\node[st] (l5) at (1,3.2) {1,5,2};\node[goal] (l6) at (1,2.2) {1,4,3};
+\node[goal] (l7) at (1,1.2) {4,4,0};
+\node[st] (r1) at (7,7.2) {5,0,3};\node[st] (r2) at (7,6.2) {5,3,0};\node[st] (r3) at (7,5.2) {2,3,3};
+\node[st] (r4) at (7,4.2) {2,5,1};\node[st] (r5) at (7,3.2) {7,0,1};\node[st] (r6) at (7,2.2) {7,1,0};
+\node[goal] (r7) at (7,1.2) {4,1,3};
+\node[st] (c) at (4,6.2) {0,5,3};
+\draw[bi] (s)--(l1) node[lab,midway,above left]{$8\to5$};
+\draw[bi] (s)--(r1) node[lab,midway,above right]{$8\to3$};
+\foreach \a/\b/\t in {l1/l2/{5\to3},l2/l3/{3\to8},l3/l4/{5\to3},l4/l5/{8\to5},l5/l6/{5\to3},l6/l7/{3\to8}}
+  \draw[bi] (\a)--(\b) node[lab,midway,left]{$\t$};
+\foreach \a/\b/\t in {r1/r2/{3\to5},r2/r3/{8\to3},r3/r4/{3\to5},r4/r5/{5\to8},r5/r6/{3\to5},r6/r7/{8\to3}}
+  \draw[bi] (\a)--(\b) node[lab,midway,right]{$\t$};
+\draw[bi] (l7)--(r7) node[lab,midway,below]{$3\to5$ (right to left)};
+\draw[bi] (l1)--(c);\draw[bi] (r1)--(c);
+\draw[one] (l2)--(c) node[lab,midway,below=3pt,warnc]{one way};
+\end{tikzpicture}
+\caption{The 16 states of the water jug problem. Labels give the pour in the downward direction. Green states contain 4 litres. Slide 11 also shows many other one-way moves; only $(3,2,3)\to(0,5,3)$ is drawn here.}
+\label{fig:jug}
+\end{figure}
+
+\textbf{Some moves cannot be undone} \src{S11, T 12:58}. From $(3,2,3)$ you can empty the 8-litre jug into the 5-litre jug and reach $(0,5,3)$. You cannot go straight back, because nothing lets you measure out exactly 3 of the 5 litres. So the state space is a \emph{directed} graph in general.
+
+\textbf{Why only 16 states?} \added{} Every pour leaves some jug empty or full. Of the 24 whole-number ways to split 8 litres between these jugs, 8 have the 5- and 3-litre jugs both partly filled. In those, the 8-litre jug is also partly filled, so no pour can produce them. That leaves 16. I confirmed this by generating the space in code.
+
+\textbf{What counts as the goal?} \src{T 11:22, 14:16} This is the point the lecturer spends most time on:
+\begin{itemize}
+\item If the goal is \emph{exactly} $(4,4,0)$, then \GoalTest{} compares the state with that triple.
+\item If the goal is \emph{to measure 4 litres}, then \GoalTest{} is an ``or'': does the first, second \emph{or} third jug hold 4? Now $(1,4,3)$, $(4,1,3)$ and $(4,4,0)$ are all goals, so the search may stop earlier.
+\end{itemize}
+\added{} The numbers bear this out. The shortest route to $(4,4,0)$ takes 7 moves, but $(1,4,3)$ is reached one move sooner, in 6.
+
+\subsection{Worked example: the Eight-puzzle}
+Eight tiles sit on a $3\times3$ grid with one empty cell. A tile next to the empty cell can slide into it \src{S12, T 14:16}. The \emph{tile's} direction names the move: R, L, U or D.
+
+\begin{center}
+\newcommand{\grid}[1]{\begin{tabular}{|c|c|c|}\hline #1\\\hline\end{tabular}}
+\renewcommand{\arraystretch}{1.05}
+\begin{tikzpicture}[every node/.style={inner sep=1pt}]
+\node (s) at (0,0) {\grid{6& &2\\\hline 1&8&4\\\hline 7&3&5}};
+\node (a) at (5,1.9) {\grid{ &6&2\\\hline 1&8&4\\\hline 7&3&5}};
+\node (b) at (5,0) {\grid{6&8&2\\\hline 1& &4\\\hline 7&3&5}};
+\node (c) at (5,-1.9) {\grid{6&2& \\\hline 1&8&4\\\hline 7&3&5}};
+\node (g) at (10.2,0) {\grid{1&2&3\\\hline 8& &4\\\hline 7&6&5}};
+\draw[-Latex] (s.east)--(a.west) node[midway,above left,font=\small]{R (tile 6)};
+\draw[-Latex] (s.east)--(b.west) node[midway,above,font=\small,xshift=4mm]{U (tile 8)};
+\draw[-Latex] (s.east)--(c.west) node[midway,below left,font=\small]{L (tile 2)};
+\draw[-Latex,dashed] (b.east)--(g.west) node[midway,above=3pt,font=\small]{more moves};
+\node[font=\small] at (0,-1.1) {Start};\node[font=\small] at (10.2,-1.1) {Goal};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+\item \textbf{Named moves are optional here.} This course names states. Planning algorithms, later on, name actions. \src{T 14:16}
+\item \textbf{The space splits in two.} The graph has two disjoint halves with no path between them. Swapping tiles 2 and 6 would put this start state in the wrong half, and the goal could not be reached. Rubik's cube has 12 such regions. \src{T 14:16}
+\item \textbf{Scale.} \added{} Each half has $9!/2=181{,}440$ states. A breadth-first check shows this start is 13 moves from the goal.
+\end{itemize}
+
+\subsection{Worked example: Man, Goat, Lion, Cabbage}
+A man must ferry a goat (G), a lion (L) and a cabbage (C) across a river, one at a time. Without him present, the lion eats the goat and the goat eats the cabbage \src{S13, T 19:40}. The man is always with the boat (B), so he needs no symbol of his own.
+
+The real lesson is that \textbf{one problem can have several representations}. Each needs its own \MoveGen{} and \GoalTest{} \src{S13--15, T 19:40--23:49}:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}Ylll@{}}
+\toprule
+\textbf{What the state lists} & \textbf{Start} & \textbf{After taking the goat} & \textbf{Goal}\\\midrule
+1. Objects on both banks & \texttt{((G L C B) ())} & \texttt{((L C) (G B))} & \texttt{(() (G L C B))}\\
+2. Objects on the left bank only & \texttt{(G L C B)} & \texttt{(L C)} & \texttt{()}\\
+3. Objects on the boat's side, plus the side & \texttt{(G L C Left)} & \texttt{(G Right)} & \texttt{(G L C Right)}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Representation 2 works because anything not on the left bank must be on the right. It stores less and loses nothing.
+
+\textbf{Not every move is allowed.} The slides draw four possible first moves, but three break the rules \src{T 22:28}:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{He crosses with} & \textbf{Left behind} & \textbf{Allowed?}\\\midrule
+nothing & G, L, C & No: the lion eats the goat, or the goat eats the cabbage\\
+the goat & L, C & \textbf{Yes}\\
+the lion & G, C & No: the goat eats the cabbage\\
+the cabbage & G, L & No: the lion eats the goat\\
+\bottomrule
+\end{tabular}
+\end{center}
+A correct \MoveGen{} should return only the safe states.
+
+\subsection{Other sample problems}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}
+\toprule
+Problem & \textbf{Task} & \textbf{Point to remember}\\\midrule
+N-queens \src{S16} & Place $N$ queens so that none attacks another & Can be solved by search or as constraint satisfaction\\
+Map colouring \src{S17} & Give each region an allowed colour, different from its neighbours & A state is a partly coloured map; a move colours one region. The regions are taken in a fixed order\\
+Travelling salesman \src{S18} & Visit every city once and return home at the lowest cost & An \emph{optimization} problem, of order $n!$ for $n$ cities \src{T 25:50}\\
+Maze \src{S19--20} & Find a way from entrance to exit & Each junction is a node\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Why the travelling salesman problem is different} \src{T 25:50}. For Rubik's cube, you can look at a state and say whether it is solved. For a tour, you cannot tell from that tour alone whether a cheaper one exists. \GoalTest{} as described here is not enough for optimization problems.
+
+\subsection{Points the lecturer stresses}
+\begin{itemize}
+\item Aim for \emph{general} methods into which problems are plugged, not a custom program for each puzzle. \src{T 02:50}
+\item The state space is implicit. You generate it as you go. \src{T 04:00}
+\item Write \GoalTest{} to match what is really being asked. \src{T 11:22}
+\item Representation is a choice, and it changes both functions. \src{T 19:40--23:49}
+\item You have a bird's eye view of these pictures. The algorithm does not. \src{T 01:04, 27:30}
+\end{itemize}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Having \MoveGen{} return one state.} It returns the \emph{set} of all neighbours. Choosing among them is the search algorithm's job.
+\item \textbf{Assuming every move can be reversed.} Check each one, as with $(3,2,3)\to(0,5,3)$.
+\item \textbf{Testing for one goal state when a description was given.} ``Measure 4 litres'' is not the same as ``reach $(4,4,0)$''.
+\item \textbf{Pouring an arbitrary amount.} Stop only when the source is empty or the destination is full.
+\item \textbf{Naming Eight-puzzle moves by the empty cell.} The course names them by the direction the \emph{tile} moves.
+\item \textbf{Forgetting the boat in representation 2.} Without B, you cannot tell which bank the man is on.
+\end{itemize}
+
+\begin{warn}{Where the slides and transcript differ}
+\begin{itemize}
+\item \textbf{Number of colourings.} The transcript says ``6 colourings'' \src{T 25:17}, but slide 17 shows four. I solved the slide's graph in code and it has exactly \textbf{four} solutions, so trust the slide. The transcript also lists regions A to E, but the slide has A to F.
+\item \textbf{Two tours, both ``on the right''.} \src{T 25:50} On slide 18 the tangled, inefficient tour is on the \emph{left}.
+\item \textbf{``25 puzzle''.} \src{T 14:16} A $5\times5$ board with one gap has 24 tiles. The lecturer corrects this himself moments later.
+\item \textbf{Transcription slips.} ``device and operator'' should be ``devise an operator'' (slide 5), and ``left blank'' should be ``left bank''.
+\end{itemize}
+\end{warn}
+
+\subsection{Check yourself}
+Answers are in Section~\ref{sec:sol}.
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+\item List every state \MoveGen{} returns for the water jug state $(3,5,0)$.
+\item Why is the state space called \emph{implicit}?
+\item Write both functions for the water jugs, with any jug holding 4 litres as the goal. \src{\GoalTest{} set in S10}
+\item Write both functions for each Man, Goat, Lion, Cabbage representation. \src{set in S13--15}
+\end{enumerate}
+
+\newpage
+\subsection{Solutions for Lecture 2.1 \texorpdfstring{\added}{[Added]}}\label{sec:sol}
+The course sets these exercises without giving answers. All the code below has been run.
+
+\textbf{Q1.} Three states: $(8,0,0)$ by pouring $5\to8$, $(0,5,3)$ by pouring $8\to3$, and $(3,2,3)$ by pouring $5\to3$. Pouring $8\to5$ does nothing because the 5-litre jug is full, and the 3-litre jug has nothing to pour.
+
+\textbf{Q2.} The graph is never written down. Only the start state, \MoveGen{} and \GoalTest{} are given, and nodes come into being as \MoveGen{} is called.
+
+\textbf{Q3. Water jugs}
+\begin{lstlisting}
+CAPACITY = (8, 5, 3)
+
+def jug_move_gen(state):
+    """Every state reachable by one pour."""
+    neighbours = []
+    for src in range(3):
+        for dst in range(3):
+            if src == dst:
+                continue
+            amount = min(state[src], CAPACITY[dst] - state[dst])
+            if amount > 0:
+                new = list(state)
+                new[src] -= amount
+                new[dst] += amount
+                neighbours.append(tuple(new))
+    return neighbours
+
+def jug_goal_test(state):
+    return 4 in state        # true if any jug holds 4 litres
+\end{lstlisting}
+
+\textbf{Q4. Man, Goat, Lion, Cabbage.} Start with representation 2, the left bank only.
+\begin{lstlisting}
+ALL = frozenset("GLCB")
+
+def safe(bank):
+    """A bank is unsafe only when the man, and so the boat, is away."""
+    if "B" in bank:
+        return True
+    return not ({"G", "L"} <= bank or {"G", "C"} <= bank)
+
+def left_move_gen(left):
+    here = left if "B" in left else ALL - left
+    neighbours = []
+    for cargo in [set()] + [{x} for x in sorted(here - {"B"})]:
+        crossing = cargo | {"B"}
+        new = left - crossing if "B" in left else left | crossing
+        if safe(new) and safe(ALL - new):
+            neighbours.append(new)
+    return neighbours
+
+def left_goal_test(left):
+    return len(left) == 0    # nothing remains on the left bank
+\end{lstlisting}
+
+The other two representations hold the same information, so convert to the left bank, reuse the function above and convert back.
+\begin{lstlisting}
+# Representation 1: (left bank, right bank)
+def both_move_gen(state):
+    left, right = state
+    return [(new, ALL - new) for new in left_move_gen(left)]
+
+def both_goal_test(state):
+    return state == (frozenset(), ALL)
+
+# Representation 3: (objects on the boat's side, side)
+def to_side(left):
+    if "B" in left:
+        return (left - {"B"}, "Left")
+    return (ALL - left - {"B"}, "Right")
+
+def side_move_gen(state):
+    objects, side = state
+    here = objects | {"B"}
+    left = here if side == "Left" else ALL - here
+    return [to_side(new) for new in left_move_gen(left)]
+
+def side_goal_test(state):
+    return state == (frozenset("GLC"), "Right")
+\end{lstlisting}
+
+\textbf{The complete safe state space.} There are 10 safe states, and the shortest solution takes 7 crossings. Nodes show the left bank.
+\begin{center}
+\begin{tikzpicture}[x=1.72cm,y=1cm,every node/.append style={font=\footnotesize}]
+\tikzset{m/.style={st,minimum width=1.05cm,font=\footnotesize}}
+\node[m,draw=ink,very thick,fill=ink!10] (a) at (0,0) {G L C B};
+\node[m] (b) at (1.1,0) {L C};\node[m] (c) at (2.1,0) {L C B};
+\node[m] (d1) at (3.2,1) {L};\node[m] (d2) at (3.2,-1) {C};
+\node[m] (e1) at (4.5,1) {G L B};\node[m] (e2) at (4.5,-1) {G C B};
+\node[m] (f) at (5.6,0) {G};\node[m] (g) at (6.6,0) {G B};
+\node[m,draw=goalc,very thick,fill=goalc!10] (h) at (7.6,0) {( )};
+\draw[bi] (a)--(b) node[midway,above]{G};\draw[bi] (b)--(c) node[midway,above]{--};
+\draw[bi] (c)--(d1) node[midway,above left]{C};\draw[bi] (c)--(d2) node[midway,below left]{L};
+\draw[bi] (d1)--(e1) node[midway,above]{G};\draw[bi] (d2)--(e2) node[midway,below]{G};
+\draw[bi] (e1)--(f) node[midway,above right]{L};\draw[bi] (e2)--(f) node[midway,below right]{C};
+\draw[bi] (f)--(g) node[midway,above]{--};\draw[bi] (g)--(h) node[midway,above]{G};
+\end{tikzpicture}
+\end{center}
+Edge labels show what crosses with the man, and ``--'' means he crosses alone. The step people miss is \textbf{bringing the goat back}. It looks like going backwards, but both solutions need it.
+
+
+\newpage
+\section{Lecture 2.2: General search algorithms}
+\begin{idea}
+Every search in this course repeats one loop: \textbf{pick a node from OPEN, test it, and if it is not the goal, add its neighbours}. The lecture builds the loop in three versions. Each version adds fewer repeated nodes, so the same state space gives a smaller search tree. \src{S27--35}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.1 gave us \MoveGen{} and \GoalTest. This lecture writes the algorithm that calls them.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}
+\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+OPEN & Places you know about but have not visited & Set of candidate nodes, generated but not yet inspected \src{S27}\\
+CLOSED & Places you have already visited & Set of nodes picked from OPEN and tested \src{S27, S33}\\
+Generate and test & Produce a candidate, check it, repeat & Traverse the space with \MoveGen{} and test each node with \GoalTest{} \src{S28}\\
+Search tree & The record of how the search unfolded & A tree rooted at $S$. One state can appear in it many times \src{S30, T 05:55}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{State space and search space are different things.} The state space is a property of the problem. The search tree depends on the algorithm too. The lecturer stresses that one state space gives different trees under different algorithms. \src{T 05:55, 14:11}
+
+\subsection{The example graph}
+Slide 29's graph is used all through this lecture and the next.
+\begin{center}
+\begin{minipage}{0.42\linewidth}\centering
+\begin{tikzpicture}[x=1cm,y=0.95cm]
+\node[nd,draw=ink,very thick] (S) at (1.5,3.6){S};\node[nd] (A) at (0,2.4){A};\node[nd] (B) at (1.5,2.4){B};\node[nd] (C) at (3,2.4){C};
+\node[nd] (D) at (0.75,1.1){D};\node[nd,draw=goalc,very thick] (G) at (3,1.1){G};\node[nd] (E) at (1.9,0){E};
+\draw (S)--(A)(S)--(B)(S)--(C)(A)--(B)(A)--(D)(B)--(D)(C)--(G)(D)--(E)(E)--(G);
+\end{tikzpicture}\end{minipage}
+\begin{minipage}{0.4\linewidth}\small
+\begin{tabular}{@{}cl@{}}\toprule $N$ & \MoveGen$(N)$\\\midrule S&(A, B, C)\\A&(S, B, D)\\B&(S, A, D)\\C&(S, G)\\D&(A, B, E)\\E&(D, G)\\G&(C, E)\\\bottomrule\end{tabular}\end{minipage}
+\end{center}
+
+\needspace{17\baselineskip}
+\subsection{SimpleSearch1: no memory}
+\begin{algorithmic}[1]
+\Function{SimpleSearch1}{\,}
+\State OPEN $\gets \{S\}$
+\While{OPEN is not empty}
+  \State pick some node $N$ from OPEN
+  \State OPEN $\gets$ OPEN $-\ \{N\}$
+  \If{\Call{GoalTest}{$N$} = \textsc{true}} \Return $N$
+  \Else\ OPEN $\gets$ OPEN $\cup$ \Call{MoveGen}{$N$}
+  \EndIf
+\EndWhile
+\State \Return \textsc{failure}
+\EndFunction
+\end{algorithmic}
+\src{S31} \textbf{The problem: it can loop.} One possible run picks S, A, S, B, \dots{} OPEN keeps growing and the goal may never be picked \src{S32, T 09:38}:
+\[\text{(S)}\to\text{(ABC)}\to\text{(SBDBC)}\to\text{(ABCBDBC)}\to\text{(ASADCBDBC)}\to\cdots\]
+
+\needspace{17\baselineskip}
+\subsection{SimpleSearch2: remember what you have seen}
+\begin{algorithmic}[1]
+\Function{SimpleSearch2}{\,}
+\State OPEN $\gets\{S\}$; \quad CLOSED $\gets\{\,\}$
+\While{OPEN is not empty}
+  \State pick some node $N$ from OPEN
+  \State OPEN $\gets$ OPEN $-\ \{N\}$; \quad CLOSED $\gets$ CLOSED $\cup\ \{N\}$
+  \If{\Call{GoalTest}{$N$} = \textsc{true}} \Return $N$
+  \Else\ OPEN $\gets$ OPEN $\cup\ \{$\Call{MoveGen}{$N$} $-$ CLOSED$\}$
+  \EndIf
+\EndWhile
+\State \Return \textsc{failure}
+\EndFunction
+\end{algorithmic}
+\src{S33; the slide puts the two assignments on separate lines} \textbf{Why it works.} A visited node never goes back on OPEN, so the search cannot circle for ever in a finite graph. It can still put a node on OPEN twice.
+
+\subsection{Third version: add only new nodes}
+Leave out neighbours that are on CLOSED \emph{or already on OPEN}. Each node then enters the search tree exactly once. \src{S35, T 14:11}
+
+\textbf{The two versions compared} \src{S34--35}. The slides always pick the leftmost node.
+\begin{center}\small
+\begin{tabular}{@{}clllll@{}}\toprule
+& \multicolumn{2}{c}{\textbf{SimpleSearch2}} && \multicolumn{2}{c}{\textbf{Only new nodes}}\\\cmidrule{2-3}\cmidrule{5-6}
+\textbf{Step} & OPEN & CLOSED && OPEN & CLOSED\\\midrule
+0&(S)&( )&&(S)&( )\\1&(ABC)&(S)&&(ABC)&(S)\\2&(BDBC)&(AS)&&(DBC)&(AS)\\3&(DDBC)&(BAS)&&(EBC)&(DAS)\\4&(EDBC)&(DBAS)&&(GBC)&(EDAS)\\5&(GDBC)&(EDBAS)&&\multicolumn{2}{l}{pick G: goal}\\6&\multicolumn{2}{l}{pick G: goal}&&&\\\bottomrule
+\end{tabular}
+\end{center}
+At the end, SimpleSearch2 still holds spare copies of D, B and C.
+
+\subsection{What is still missing}
+\begin{itemize}
+\item \textbf{The path.} All three return only the node $G$. For the river puzzle, that says ``yes, it can be done'' without saying how. \src{S36--37, T 15:34} Lecture 2.3 fixes this.
+\item \textbf{Which node to pick.} ``Pick some node'' is left open. The lecturer calls this the \emph{key question}. \src{S28, T 03:45}
+\item \textbf{A hidden cost.} Slide 34 asks whether refusing nodes already on OPEN costs anything, and leaves it open. \added{} One cost is that a node stays tied to the first parent that found it, even if a better route turns up. Lecture 2.7 shows pruning with CLOSED causing exactly this kind of damage.
+\end{itemize}
+\textbf{A student's question} \src{T 16:25}: if there were no edge between E and G, would SimpleSearch2 fail? No. It would run out of nodes on that side, pick C from OPEN, and reach G through C.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Testing a node when it is \emph{generated}. This course tests it when it is \emph{picked} from OPEN.
+\item Saying a node is on CLOSED once it has been generated. It goes there only when picked.
+\item Confusing the graph with the search tree. The graph has 7 nodes, but SimpleSearch1's tree is infinite.
+\end{itemize}
+
+\newpage
+\section{Lecture 2.3: Planning problems and configuration problems}
+\begin{idea}
+Some problems want only a final state, while others want the \textbf{path} to it. To return a path, store each node with its parent and follow the parents back from the goal. The lecture also replaces sets with \textbf{lists}, so that ``pick some node'' becomes ``take the head of OPEN''. \src{S39--44}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.2 ended with two gaps: no path, and no rule for picking a node. This lecture fills the first and prepares for the second.
+
+\subsection{Two kinds of problem}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+& \textbf{Planning problem} & \textbf{Configuration problem}\\\midrule
+What you know & The goal, or a description of it & A description the state must satisfy\\
+What you want & The \textbf{path} to the goal & The \textbf{state} itself\\
+Examples \src{S39} & River crossing, route finding, Rubik's cube, 8/15/24-puzzle, cooking a dish & N-queens, crossword, Sudoku, map colouring, SAT\\
+Test yourself \added & ``How do I get there?'' & ``What does a valid answer look like?''\\\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Node pairs}
+Two ways to remember the route \src{S40, T 02:19}:
+\begin{enumerate}
+\item Store the \textbf{whole path} in every search node.
+\item Store a \textbf{node pair} (currentNode, parentNode). The slide calls this the elegant way. $S$ has no parent, so its pair is $(S,\text{null})$.
+\end{enumerate}
+
+\subsection{Reconstructing the path: a worked trace}
+This is slide 42, on the graph from Lecture 2.2, adding only new nodes.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B,C & (A,S) (B,S) (C,S) & (S,null)\\
+2 & A & D & (D,A) (B,S) (C,S) & (A,S) (S,null)\\
+3 & D & E & (E,D) (B,S) (C,S) & (D,A) (A,S) (S,null)\\
+4 & E & G & (G,E) (B,S) (C,S) & (E,D) (D,A) (A,S) (S,null)\\
+5 & G & \multicolumn{3}{l}{\textbf{goal}: reconstruct the path from (G,E)}\\
+\bottomrule\end{tabularx}\end{center}
+Start from the goal pair and look up each parent in CLOSED \src{S42, T 04:48}:
+\[(G,\underline{E})\to(E,\underline{D})\to(D,\underline{A})\to(A,\underline{S})\to(S,\text{null})\qquad\text{so the path is } S,A,D,E,G.\]
+This path has 4 moves, although $S,C,G$ has only 2. Finding \emph{a} path is not the same as finding the \emph{shortest} one.
+
+\subsection{From sets to lists}
+``Pick some node'' is \emph{non-deterministic}. The lecturer is careful here: it means the choice is \emph{unspecified}, not that an oracle picks the right one, as in automata theory \src{T 06:06}. To make the algorithm deterministic \src{S44}:
+\begin{itemize}
+\item always take the node at the \textbf{head} of OPEN; and
+\item choose \textbf{where new nodes are inserted}. That one choice decides how the search behaves.
+\end{itemize}
+
+\subsection{List and tuple notation}
+The pseudocode from here on uses this notation \src{S45--51}. The Python column is \added.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Notation} & \textbf{Meaning} & \textbf{Python}\\\midrule
+\texttt{[ ]} & Empty list; ``\texttt{[ ]} \textbf{is empty}'' is true & \texttt{[]}\\
+\texttt{3 : [2,1]} & Add an \emph{element} at the head, giving \texttt{[3,2,1]} & \texttt{[3] + [2,1]}\\
+\texttt{[o,u,t] ++ [r,u,n]} & Join two \emph{lists}, giving \texttt{[o,u,t,r,u,n]} & \texttt{a + b}\\
+\textbf{head} \texttt{[3,2,1]} & First element: \texttt{3} & \texttt{x[0]}\\
+\textbf{tail} \texttt{[3,2,1]} & List without its head: \texttt{[2,1]} & \texttt{x[1:]}\\
+\textbf{head tail} \texttt{[3,2,1]} & Head of the tail: \texttt{2} & \texttt{x[1:][0]}\\
+\texttt{(a, \_) $\gets$ pair} & Take the first item, ignore the second & \texttt{a, \_ = pair}\\
+\textbf{first}, \textbf{second}, \textbf{third} & Items of a \emph{tuple} & \texttt{t[0], t[1], t[2]}\\
+\bottomrule\end{tabularx}
+\end{center}
+\begin{warn}{The mistake to avoid: \texttt{:} is not \texttt{++}}
+The left side of \texttt{:} is always treated as one element. So \texttt{[a,b,c] : [d,e]} gives \texttt{[[a,b,c],d,e]}, a list of 3 items, while \texttt{[a,b,c] ++ [d,e]} gives \texttt{[a,b,c,d,e]}. A student asked about this in class. \src{T 13:31}
+
+Similarly, \textbf{head} and \textbf{tail} work on lists, while \textbf{first} and \textbf{second} work on tuples.
+\end{warn}
+
+\newpage
+\section{Lecture 2.4: Blind search (DFS and BFS)}
+\begin{idea}
+Depth first search and breadth first search are \textbf{the same algorithm except for one line}. DFS puts new nodes at the \emph{head} of OPEN, making it a stack. BFS puts them at the \emph{tail}, making it a queue. \src{S53, S58--59}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.3 fixed picking from the head of OPEN and left open where to insert. The two natural answers give DFS and BFS.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Stack & A pile of plates & Last in, first out (LIFO)\\
+Queue & People waiting in line & First in, first out (FIFO)\\
+DFS & Follow one route as far as it goes, then back up & Newest (deepest) nodes first \src{T 17:25}\\
+BFS & Search in widening rings & Oldest (shallowest) nodes first, level by level \src{T 21:03}\\
+Backtracking & Returning to an earlier choice & Picking an older node when the newest has no new children\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{24\baselineskip}
+\subsection{Depth first search}
+\begin{algorithmic}[1]
+\Function{DFS}{$S$}
+\State OPEN $\gets (S,\textbf{null}) : [\,]$
+\State CLOSED $\gets$ \textbf{empty list}
+\While{OPEN \textbf{is not empty}}
+  \State nodePair $\gets$ \textbf{head} OPEN
+  \State $(N,\_) \gets$ nodePair
+  \If{\Call{GoalTest}{$N$} = \textsc{true}}
+    \State \Return \Call{ReconstructPath}{nodePair, CLOSED}
+  \Else
+    \State CLOSED $\gets$ nodePair : CLOSED
+    \State children $\gets$ \Call{MoveGen}{$N$}
+    \State newNodes $\gets$ \Call{RemoveSeen}{children, OPEN, CLOSED}
+    \State newPairs $\gets$ \Call{MakePairs}{newNodes, $N$}
+    \State \colorbox{ink!12}{OPEN $\gets$ newPairs \texttt{++} (\textbf{tail} OPEN)}
+  \EndIf
+\EndWhile
+\State \Return \textbf{empty list}
+\EndFunction
+\end{algorithmic}
+\src{S53}
+
+\subsection{Breadth first search}
+Replace the shaded line with \src{S58}:
+\[\text{OPEN}\gets(\textbf{tail}\ \text{OPEN})\ \texttt{++}\ \text{newPairs}\]
+Everything else is identical.
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\foreach \i in {0,...,6} \node[draw,minimum width=0.8cm,minimum height=0.6cm] (o\i) at (\i*0.8,0) {};
+\node[font=\small] at (2.4,-0.65){OPEN (head on the left)};
+\node[start,minimum width=2.6cm] (n) at (2.4,1.7){new pairs};
+\draw[-Latex,thick] (n.west) to[out=180,in=90] node[lab,left=6pt,align=right]{DFS: at the head\\(stack)} ([yshift=2pt]o0.north west);
+\draw[-Latex,thick] (n.east) to[out=0,in=90] node[lab,right=6pt,align=left]{BFS: at the tail\\(queue)} ([yshift=2pt]o6.north east);
+\draw[-Latex,thick,goalc] (o0.west)--++(-1.3,0) node[lab,left,goalc]{pick from the head};
+\end{tikzpicture}
+\end{center}
+
+\subsection{The helper functions}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
+\textbf{Function} & \textbf{What it does}\\\midrule
+\fn{RemoveSeen}(nodeList, OPEN, CLOSED) & Keeps only the nodes that occur in neither list, in their original order \src{S54}\\
+\fn{OccursIn}(node, nodePairs) & True if node is the \emph{first} item of some pair \src{S55}\\
+\fn{MakePairs}(nodeList, parent) & \texttt{[A,B,C,D]} with parent S becomes \texttt{[(A,S),(B,S),(C,S),(D,S)]} \src{S56}\\
+\fn{ReconstructPath}(nodePair, CLOSED) & Follows parents back to \textbf{null}, adding each at the head of the path \src{S57}\\\bottomrule
+\end{tabularx}\end{center}
+\needspace{24\baselineskip}
+\begin{algorithmic}[1]
+\Function{RemoveSeen}{nodeList, OPEN, CLOSED}
+\If{nodeList \textbf{is empty}} \Return \textbf{empty list}
+\Else
+ \State node $\gets$ \textbf{head} nodeList
+ \If{\Call{OccursIn}{node, OPEN} \textbf{or} \Call{OccursIn}{node, CLOSED}}
+  \State \Return \Call{RemoveSeen}{\textbf{tail} nodeList, OPEN, CLOSED}
+ \Else\ \Return node : \Call{RemoveSeen}{\textbf{tail} nodeList, OPEN, CLOSED}
+ \EndIf
+\EndIf
+\EndFunction
+\Statex
+\Function{ReconstructPath}{nodePair, CLOSED}
+\State (node, parent) $\gets$ nodePair
+\State path $\gets$ node : [\,]
+\While{parent \textbf{is not null}}
+ \State path $\gets$ parent : path
+ \State CLOSED $\gets$ \Call{SkipTo}{parent, CLOSED} \Comment{drop pairs until parent is first in the head}
+ \State $(\_,\text{parent})\gets$ \textbf{head} CLOSED
+\EndWhile
+\State \Return path
+\EndFunction
+\end{algorithmic}
+\src{S54, S57}
+
+\textbf{Tie-breaking.} There is no hidden rule. Nodes are explored in the order \MoveGen{} lists them, so changing that order can change the answer. \src{T 17:25}
+
+\needspace{26\baselineskip}
+\subsection{Python version \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def blind_search(start, move_gen, goal_test, breadth_first=False):
+    open_list, closed = [(start, None)], []
+    while open_list:
+        pair, rest = open_list[0], open_list[1:]
+        node = pair[0]
+        if goal_test(node):
+            return reconstruct_path(pair, closed)
+        closed = [pair] + closed
+        seen = {n for n, _ in rest + closed}
+        new_pairs = [(c, node) for c in move_gen(node) if c not in seen]
+        open_list = rest + new_pairs if breadth_first else new_pairs + rest
+    return []
+
+def reconstruct_path(pair, closed):
+    node, parent = pair
+    path, parent_of = [node], dict(closed)
+    while parent is not None:
+        path = [parent] + path
+        parent = parent_of[parent]
+    return path
+\end{lstlisting}
+This mirrors the pseudocode, so it favours clarity over speed. For large problems, use a \texttt{deque} for OPEN and a dictionary for CLOSED.
+
+\subsection{Points stressed and common mistakes}
+\begin{itemize}
+\item CLOSED has two jobs: it stops loops, and it stores the parents needed for the path. \src{T 00:30}
+\item The lecturer calls DFS ``impetuous'' and BFS ``conservative''. \src{T 21:03}
+\item \added{} Do not reverse the children for DFS. The whole block goes at the head in \MoveGen{} order, so the first child is picked first. Pushing them one by one onto a stack would reverse them.
+\end{itemize}
+\begin{warn}{Slip on the slides}
+Slide 59 says BFS adds new candidates at the \emph{head} of OPEN. It should say \textbf{tail}. The arrow on that slide, slide 58 and the transcript \src{T 15:40} all agree on the tail.
+\end{warn}
+
+\newpage
+\section{Lecture 2.5: A tiny example}
+\begin{idea}
+The lecture runs DFS and BFS by hand on a six-node graph under three pruning rules. The result: \textbf{without CLOSED, DFS loops for ever even here}, while BFS still finds the shortest path. \src{S62--65}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.4 defined the two algorithms. This one shows them running.
+\begin{center}
+\begin{minipage}{0.4\linewidth}\centering
+\begin{tikzpicture}[x=1cm,y=0.9cm]
+\node[nd,draw=ink,very thick] (S) at (1.5,2.6){S};\node[nd] (A) at (0,1.6){A};\node[nd] (B) at (1.5,0.9){B};\node[nd] (C) at (0,0){C};\node[nd] (D) at (3,1.6){D};\node[nd,draw=goalc,very thick] (G) at (3,0){G};
+\draw (S)--(A)(S)--(B)(S)--(D)(A)--(B)(A)--(C)(B)--(C)(D)--(G);
+\end{tikzpicture}\end{minipage}
+\begin{minipage}{0.4\linewidth}\small
+\begin{tabular}{@{}cl@{}}\toprule $N$ & \MoveGen$(N)$\\\midrule S&(A, B, D)\\A&(C, B, S)\\B&(S, A, C)\\C&(B, A)\\D&(S, G)\\G&(D)\\\bottomrule\end{tabular}\end{minipage}
+\end{center}
+
+\subsection{Case 1: add only new nodes}
+Children already on OPEN or CLOSED are skipped. This is the version in the pseudocode. \src{S63, T 02:53}
+
+\textbf{DFS}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B,D & (A,S) (B,S) (D,S) & (S,null)\\
+2 & A & C & (C,A) (B,S) (D,S) & (A,S) (S,null)\\
+3 & C & none & (B,S) (D,S) & (C,A) (A,S) (S,null)\\
+4 & B & none & (D,S) & (B,S) (C,A) (A,S) (S,null)\\
+5 & D & G & (G,D) & (D,S) (B,S) (C,A) (A,S) (S,null)\\
+6 & G & \multicolumn{3}{l}{\textbf{goal}: reconstruct the path from (G,D)}\\
+\bottomrule\end{tabularx}\end{center}
+\textbf{BFS}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B,D & (A,S) (B,S) (D,S) & (S,null)\\
+2 & A & C & (B,S) (D,S) (C,A) & (A,S) (S,null)\\
+3 & B & none & (D,S) (C,A) & (B,S) (A,S) (S,null)\\
+4 & D & G & (C,A) (G,D) & (D,S) (B,S) (A,S) (S,null)\\
+5 & C & none & (G,D) & (C,A) (D,S) (B,S) (A,S) (S,null)\\
+6 & G & \multicolumn{3}{l}{\textbf{goal}: reconstruct the path from (G,D)}\\
+\bottomrule\end{tabularx}\end{center}
+Both build the \emph{same search tree} and return $S,D,G$. Only the order differs: DFS inspects S, A, C, B, D, G and BFS inspects S, A, B, D, C, G.
+
+\subsection{Case 2: skip only nodes on CLOSED}
+A node can now be on OPEN more than once, so the trees differ \src{S64, T 06:00}:
+\begin{center}
+\begin{tikzpicture}[level distance=0.95cm,every node/.style={nd},level 1/.style={sibling distance=1.45cm},level 2/.style={sibling distance=0.8cm}]
+\node{S} child{node{A} child{node{C} child{node{B}}} child{node{B}}} child{node{B}} child{node{D} child{node[draw=goalc,very thick]{G}}};
+\node[draw=none,rectangle] at (0,-3.6){\small DFS};
+\begin{scope}[xshift=6.5cm]
+\node{S} child{node{A} child{node{C}} child{node{B}}} child{node{B} child{node{C}}} child{node{D} child{node[draw=goalc,very thick]{G}}};
+\node[draw=none,rectangle] at (0,-3.6){\small BFS};
+\end{scope}
+\end{tikzpicture}
+\end{center}
+\textbf{Why BFS gives B a child but DFS does not.} When DFS first inspects B, C is already on CLOSED. When BFS first inspects B, C has been generated but is still on OPEN, so it may be added again. In this case each search inspects 8 nodes, against 6 in Case 1. \added
+
+\subsection{Case 3: no pruning}
+\begin{itemize}
+\item \textbf{DFS never ends.} It goes S, A, C, B, S, A, C, B, \dots{} because $S$ keeps returning to the head of OPEN. \src{S65, T 08:57}
+\item \textbf{BFS still finishes.} It completes each level before going deeper, so it must reach level 2, where G is.
+\end{itemize}
+\begin{warn}{Slide 65 leaves out a node}
+The BFS tree on slide 65 shows G as D's only child, and the transcript says G is the 11th node inspected \src{T 08:57}. But \MoveGen$(D)=(S,G)$, and this case prunes nothing, so S should appear before G. Following the pseudocode, G is the \textbf{12th} node: S, A, B, D, C, B, S, S, A, C, S, G. The conclusion does not change.
+\end{warn}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Drawing the children in alphabetical order. Use the \MoveGen{} order: A's children are C, B, S.
+\item Stopping when G is \emph{generated}. In the BFS trace, G joins OPEN at step 4 but C is inspected first.
+\item Forgetting which case a question uses. It changes the tree and the count.
+\end{itemize}
+
+\newpage
+\section{Lecture 2.6: Analysis of DFS and BFS}
+\begin{idea}
+Both searches take \textbf{exponential time}. DFS needs only \textbf{linear space} for OPEN but may return a long path, or never return. BFS guarantees the \textbf{shortest path} but its OPEN grows exponentially. \src{S73, T 13:49}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.5 hinted that BFS is safer. This lecture measures what that safety costs.
+
+\subsection{Four yardsticks}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Measure & \textbf{Question} & \textbf{How this course measures it}\\\midrule
+Time & How long does it take? & Number of nodes inspected (size of CLOSED) \src{T 05:25, 13:49}\\
+Space & How much must it hold? & Size of OPEN, the \emph{search frontier} \src{T 09:48, 13:09}\\
+Quality & Is the path the shortest? & Number of moves\\
+Completeness & Will it find a path if one exists? & Also called being \emph{systematic} \src{T 13:49}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Assumptions:} the branching factor $b$ is constant, and the goal is somewhere at depth $d$. \src{S69}
+
+\subsection{Time: counting nodes}
+A full tree of depth $d$ has $1+b+b^2+\cdots+b^d=\dfrac{b^{d+1}-1}{b-1}$ nodes. The slide averages the two extreme positions of the goal \src{S69, T 05:25}:
+\begin{center}\small\renewcommand{\arraystretch}{1.9}
+\begin{tabular}{@{}lcc@{}}\toprule
+\textbf{Goal at depth $d$} & $N_{DFS}$ & $N_{BFS}$\\\midrule
+Far left & $d+1$ & $\dfrac{b^d-1}{b-1}+1$\\[12pt]
+Far right & $\dfrac{b^{d+1}-1}{b-1}$ & $\dfrac{b^{d+1}-1}{b-1}$\\[12pt]
+Average, for large $b$ and $d$ & $\approx\dfrac{b^d}{2}$ & $\approx\dfrac{b^d(b+1)}{2(b-1)}$\\[8pt]\bottomrule
+\end{tabular}\end{center}
+\textbf{Why.} On the far left, DFS goes straight down one branch. BFS must first finish all $d$ levels above the goal, then inspect one more node. On the far right, both inspect everything. The course's conclusion is
+\[N_{BFS}\approx N_{DFS}\cdot\frac{b+1}{b-1}.\]
+For $b=10$ this is $11/9$, so BFS inspects only slightly more. \textbf{Both are exponential}, which is what matters.
+
+\added{} \emph{How exact is this?} The slide simplifies $\frac{b^{d+1}}{2(b-1)}$ to $\frac{b^d}{2}$ for DFS. Without that step the ratio is nearer $\frac{b+1}{b}$. For $b=10$, $d=5$, the exact averages are 55,558.5 and 61,111.5, a ratio of 1.10. Use the course's formula in the exam.
+
+\subsection{Space: the size of OPEN}
+\textbf{DFS is linear.} At each level it adds $b$ children and picks one, leaving $b-1$ behind. After generating the nodes at depth $d$:
+\[|\text{OPEN}|=d(b-1)+1.\]
+Slide 71's example has $b=5$ and $d=5$, giving $5(5-1)+1=21$. As DFS sweeps right, OPEN shrinks. \src{S71, T 09:48--12:47}
+
+\textbf{BFS is exponential.} When it starts on level $d$, all $b^d$ nodes of that level are on OPEN. For $b=5$, $d=5$, that is 3,125 nodes against 21. \src{S70, S72, T 09:48}
+
+\added{} \emph{This counts OPEN only.} CLOSED also grows with every node inspected, so a DFS that keeps CLOSED does not use linear memory overall.
+
+\subsection{Quality: BFS finds a shortest path}
+The lecture's argument is that BFS looks at paths of length 0, then 1, then 2, so the first goal it meets is as near as possible \src{T 13:49}. Here is a fuller proof \added. Let $\delta(n)$ be the least number of moves from $S$ to $n$.
+\begin{enumerate}
+\item \textbf{OPEN is always sorted by depth, and spans at most two depths, $k$ then $k+1$.} It is true at the start. When a node of depth $k$ leaves the head, its children of depth $k+1$ join the tail, so the order is kept.
+\item \textbf{So nodes are inspected in order of depth.} BFS always takes the head, which is shallowest.
+\item \textbf{Every reachable node $n$ gets depth $\delta(n)$.} Use induction on $\delta$. It holds for $S$. If $\delta(n)=k+1$, some neighbour $m$ on a shortest path has $\delta(m)=k$ and, by the induction hypothesis, depth $k$. When $m$ is inspected, $n$ is added unless it is already there. If it is already there, its parent was inspected no later than $m$, so $n$'s depth is at most $k+1$. It cannot be less, because its depth is the length of a real path.
+\item \textbf{So the first goal inspected is a nearest goal}, by steps 2 and 3, and its parent links give a shortest path. \hfill$\blacksquare$
+\end{enumerate}
+
+\textbf{DFS gives no such guarantee.} On the graph in Section~2, DFS returns $S,A,D,E,G$ (4 moves) and BFS returns $S,C,G$ (2 moves).
+
+\subsection{Completeness}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+\textbf{State space} & \textbf{DFS} & \textbf{BFS}\\\midrule
+Finite, with CLOSED & Complete & Complete\\
+Infinite, goal reachable & \textbf{Not complete}: may follow an infinite branch for ever & \textbf{Complete}: the path is finite, so its level is reached\\
+Infinite, no goal reachable & Never ends & Never ends\\\bottomrule
+\end{tabularx}\end{center}
+\src{S73, T 13:49} \added{} The BFS result also needs every node to have finitely many neighbours, or a level would never finish.
+
+\subsection{Points stressed and common mistakes}
+\begin{itemize}
+\item \textbf{Which should you use?} If the space is infinite, use BFS. If it is finite, weigh space against path quality. \src{2.7, T 00:35}
+\item DFS can keep one copy of the board and undo moves, which helps when a state is huge, such as a 25,000-queens board. \src{2.7, T 00:35}
+\item \added{} Do not write ``DFS is faster''. It depends on where the goal is, and both are exponential.
+\item \added{} BFS gives the \emph{fewest moves}, not the lowest cost. Edge costs come in Week 5.
+\end{itemize}
+\begin{warn}{Garbled transcript}
+The transcript of 2.6 often swaps the names. At 01:09 it says depth first search has seen all of the previous level and is conservative; at 02:55 that depth first search finds the goal nearest the start; and at the end that linear space comes from breadth first search. Each should be the other algorithm. Slides 67--73 are correct and are followed here.
+\end{warn}
+
+\newpage
+\section{Lecture 2.7: Depth first iterative deepening}
+\begin{idea}
+DFID runs depth first search again and again with a depth bound of 0, 1, 2, \dots{} It gets \textbf{DFS's linear space} and \textbf{BFS's shortest path}. The price is small: about $\frac{b}{b-1}$ times the work of BFS. But pruning with CLOSED \textbf{breaks the shortest-path guarantee}. \src{S78--84}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 2.6 ended by asking for an algorithm with linear space \emph{and} shortest paths. This is it.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Depth bound & How far you may go from the start & Nodes at this depth are tested but not expanded\\
+DB-DFS & DFS on a leash & DFS that expands $N$ only if depth $<$ depthBound \src{S76}\\
+DFID & Keep lengthening the leash & A series of DB-DFS runs with bounds 0, 1, 2, \dots{} \src{S78}\\
+Blind search & Searching with no sense of direction & Behaviour does not depend on where the goal is \src{S86--87}\\
+CombEx & The monster AI fights & Combinatorial explosion: exponential growth of the search tree \src{S85}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{27\baselineskip}
+\subsection{Step one: depth bounded DFS}
+Each node becomes a triple (node, parent, depth). DB-DFS-2 also counts the new nodes it generates.
+\begin{algorithmic}[1]
+\Function{DB-DFS-2}{$S$, depthBound}
+\State count $\gets 0$
+\State OPEN $\gets(S,\textbf{null},0):[\,]$; \quad CLOSED $\gets$ \textbf{empty list}
+\While{OPEN \textbf{is not empty}}
+ \State nodePair $\gets$ \textbf{head} OPEN; \quad $(N,\_,\text{depth})\gets$ nodePair
+ \If{\Call{GoalTest}{$N$} = \textsc{true}}
+  \State \Return (count, \Call{ReconstructPath}{nodePair, CLOSED})
+ \Else
+  \State CLOSED $\gets$ nodePair : CLOSED
+  \If{depth $<$ depthBound}
+   \State children $\gets$ \Call{MoveGen}{$N$}
+   \State newNodes $\gets$ \Call{RemoveSeen}{children, OPEN, CLOSED}
+   \State newPairs $\gets$ \Call{MakePairs}{newNodes, $N$, depth $+1$}
+   \State OPEN $\gets$ newPairs \texttt{++} \textbf{tail} OPEN
+   \State count $\gets$ count $+$ \textbf{length} newPairs
+  \Else\ OPEN $\gets$ \textbf{tail} OPEN
+  \EndIf
+ \EndIf
+\EndWhile
+\State \Return (count, \textbf{empty list})
+\EndFunction
+\end{algorithmic}
+\src{S77} On its own, this is linear in space, but it is \textbf{not complete} (the goal may lie beyond the bound) and \textbf{not guaranteed shortest}. \src{S75, T 02:50}
+
+\needspace{15\baselineskip}
+\subsection{Step two: DFID}
+\begin{algorithmic}[1]
+\Function{DFID}{$S$}
+\State count $\gets -1$; \quad path $\gets$ \textbf{empty list}; \quad depthBound $\gets 0$
+\Repeat
+ \State previousCount $\gets$ count
+ \State (count, path) $\gets$ \Call{DB-DFS-2}{$S$, depthBound}
+ \State depthBound $\gets$ depthBound $+1$
+\Until{(path \textbf{is not empty}) \textbf{or} (previousCount = count)}
+\State \Return path
+\EndFunction
+\end{algorithmic}
+\src{S78}
+
+\textbf{Why count nodes?} Suppose there is no path to the goal. Without the count, DFID would raise the bound for ever. If a cycle generates no more nodes than the one before, the lecture's reasoning is that nothing new is left, so stop \src{T 08:01}. \textbf{Why start at $-1$?} No real count equals $-1$, so the loop cannot stop after the first cycle.
+
+\subsection{The trap: CLOSED blocks the shortest path}
+The slides credit this observation to Siddharth Sagar, a student at IIT Dharwad, in 2019. \src{S79, T 13:33}
+\begin{center}
+\begin{minipage}{0.4\linewidth}\centering
+\begin{tikzpicture}[x=1cm,y=0.85cm]
+\node[nd,draw=ink,very thick] (S) at (1.5,4){S};\node[nd] (A) at (0.4,3.1){A};\node[nd] (B) at (2.6,3.1){B};\node[nd] (C) at (0,1.8){C};\node[nd] (D) at (2.9,1.8){D};\node[nd] (E) at (0.7,0.7){E};\node[nd,draw=goalc,very thick] (G) at (1.9,0){G};
+\draw (S)--(A)(A)--(C)(C)--(D)(C)--(E)(E)--(G);\draw[goalc,very thick] (S)--(B)--(D)--(G);
+\end{tikzpicture}\end{minipage}
+\begin{minipage}{0.4\linewidth}\small
+\begin{tabular}{@{}cl@{}}\toprule $N$ & \MoveGen$(N)$\\\midrule S&(A, B)\\A&(S, C)\\B&(S, D)\\C&(E, D, A)\\D&(B, C, G)\\E&(C, G)\\G&(D, E)\\\bottomrule\end{tabular}\end{minipage}
+\end{center}
+The shortest path is $S,B,D,G$, with 3 moves. With the CLOSED check on:
+\begin{center}\small
+\begin{tabular}{@{}cllc@{}}\toprule
+\textbf{Bound} & \textbf{Inspected, in order} & \textbf{Result} & \textbf{Count}\\\midrule
+0 & S & no goal & 0\\
+1 & S, A, B & no goal & 2\\
+2 & S, A, C, B, D & no goal & 4\\
+3 & S, A, C, E, D, B & no goal & 5\\
+4 & S, A, C, E, G & path S, A, C, E, G & 6\\
+\bottomrule\end{tabular}\end{center}
+\textbf{What goes wrong at bound 3:}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B & (A,S) (B,S) & (S,null)\\
+2 & A & C & (C,A) (B,S) & (A,S) (S,null)\\
+3 & C & E,D & (E,C) (D,C) (B,S) & (C,A) (A,S) (S,null)\\
+4 & E & none & (D,C) (B,S) & (E,C) (C,A) (A,S) (S,null)\\
+5 & D & none & (B,S) & (D,C) (E,C) (C,A) (A,S) (S,null)\\
+6 & B & none & ( ) & (B,S) (D,C) (E,C) (C,A) (A,S) (S,null)\\
+\bottomrule\end{tabularx}\end{center}
+$D$ is first reached the long way, through C, at depth 3. It goes on CLOSED without being expanded, because it is at the bound. When $B$ is inspected, $D$ is on CLOSED, so $B$ gets no children and the route $S,B,D,G$ is lost. The next cycle returns $S,A,C,E,G$, which has 4 moves. \src{S80--81, T 15:00--16:39}
+
+\textbf{The fix: do not prune with CLOSED.} Then bound 3 does find $S,B,D,G$. \src{S82, T 18:48}
+\begin{center}\small
+\begin{tabular}{@{}cp{8.2cm}cc@{}}\toprule
+\textbf{Bound} & \textbf{Inspected, in order (no CLOSED check)} & \textbf{Result} & \textbf{Count}\\\midrule
+0 & S & no goal & 0\\
+1 & S, A, B & no goal & 2\\
+2 & S, A, S, C, B, S, D & no goal & 6\\
+3 & S, A, S, A, B, C, E, D, A, B, S, A, B, D, B, C, G & path S, B, D, G & 16\\
+\bottomrule\end{tabular}\end{center}
+\textbf{But then how do you rebuild the path?} A node may now appear on CLOSED with several parents, such as $(D,C)$ and $(D,B)$. You must either choose the right pair, or \textbf{store the whole path in each node}. \src{S82}
+
+\begin{warn}{Two further problems with the stopping test \normalfont[Added]}
+\begin{itemize}
+\item \textbf{With the CLOSED check, DFID can miss a goal completely.} The same blocking can make two cycles have equal counts while a goal is still reachable. Practice question 9 has a small graph where the slides' pseudocode returns the empty list although the goal is 4 moves away. I found this by running the code.
+\item \textbf{Without the check, the count never settles in a graph with cycles.} Walks such as $S,A,S,A,\dots$ keep producing new nodes, so DFID never ends if there is no goal.
+\end{itemize}
+\textbf{One repair:} skip a child only if it is already on \emph{the current path}. Shortest paths never repeat a node, so none is lost. A finite graph has finitely many such paths, so the counts eventually match. This keeps linear space.
+\end{warn}
+
+\needspace{21\baselineskip}
+\subsection{Python version \texorpdfstring{\added}{[Added]}}
+This uses the repair above and stores the path in each node.
+\begin{lstlisting}
+def dfid(start, move_gen, goal_test):
+    previous, bound = -1, 0
+    while True:
+        count, open_list = 0, [[start]]        # each entry is a whole path
+        while open_list:
+            path = open_list.pop(0)
+            if goal_test(path[-1]):
+                return path
+            if len(path) - 1 < bound:
+                new = [path + [c] for c in move_gen(path[-1]) if c not in path]
+                open_list = new + open_list
+                count += len(new)
+        if count == previous:
+            return []                          # nothing new: no goal in reach
+        previous, bound = count, bound + 1
+\end{lstlisting}
+
+\subsection{Why DFID returns a shortest path (no CLOSED check)}
+The slide's argument \src{S83, T 24:43}, set out in steps. Let the nearest goal be $d$ moves away.
+\begin{enumerate}
+\item \textbf{No cycle with bound less than $d$ succeeds.} Such a cycle only looks at paths shorter than $d$, and none of those reaches a goal.
+\item \textbf{The cycle with bound $d$ succeeds.} With no CLOSED check, nothing on the shortest path is blocked, and that path is within the bound.
+\item \textbf{Whatever path it returns has length exactly $d$.} It is at most $d$ because of the bound, and at least $d$ because no goal is nearer. \hfill$\blacksquare$
+\end{enumerate}
+Step 2 is where the CLOSED check does its damage.
+
+\subsection{What does the repetition cost?}
+For a new layer with $L$ leaves, BFS inspects just those $L$ nodes. DFID also repeats the $I$ internal nodes above them \src{S84, T 26:01}:
+\[N_{DFID}=N_{BFS}\cdot\frac{L+I}{L}.\]
+\textbf{Relating $L$ and $I$} \added. A full tree has $L+I$ nodes. Every node except the root is a child of an internal node, and each internal node has $b$ children. So $L+I-1=bI$, which gives the slide's $L=(b-1)I+1$.
+
+Then
+\[\frac{L+I}{L}=1+\frac{I}{(b-1)I+1}\approx1+\frac1{b-1}=\frac{b}{b-1}.\]
+For $b=10$ the factor is $10/9$, about 11\% extra. \textbf{Why so little?} In an exponentially growing tree, most nodes are in the last layer.
+
+\subsection{Other points the lecturer makes}
+\begin{itemize}
+\item \textbf{Anytime behaviour.} DFID was invented by chess programmers. After each cycle there is a best move ready, so the program can answer whenever time runs out. \src{S82, T 18:48}
+\item \textbf{Configuration problems} do not need the path, so ``shortest'' has no value there except to save time. \src{S82}
+\item \textbf{All three algorithms are blind.} DFS, BFS and DFID behave the same wherever the goal is. The next topic, heuristic search, gives the search a sense of direction. \src{S86--87, T 31:24}
+\end{itemize}
+\begin{warn}{Where the slides and transcript differ}
+\begin{itemize}
+\item \textbf{First bound.} Slide 78 starts at 0, but the summary on slide 83 starts at 1. Starting at 1 only skips the cycle that tests $S$ alone.
+\item \textbf{A typing slip.} Slide 81 calls the shortest path ``A-B-D-G''. It should be \textbf{S-B-D-G}.
+\item \textbf{Wrong names.} \src{T 26:01} The transcript gives the ratio of ``DFID to DFS''. Slide 84 compares DFID with \textbf{BFS}.
+\end{itemize}
+\end{warn}
+\textbf{Try it.} The companion page, \href{https://claude.ai/artifact/3qLT82aFbpuQX613yat9mu}{\color{ink}\underline{Blind search stepper}}, runs all three algorithms on these graphs or your own. It is private to your account. Start with ``DFID example, slide 79'', then switch the skip rule from ``On OPEN or CLOSED'' to ``Skip nothing''.
+
+\newpage
+\section{Week 2: comparing the algorithms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l>{\raggedright\arraybackslash}p{2.5cm}YYY@{}}\toprule
+& \textbf{SimpleSearch 1/2} & \textbf{DFS} & \textbf{BFS} & \textbf{DFID}\\\midrule
+OPEN is & a set & a stack & a queue & a stack, restarted each cycle\\
+Picks & any node & newest & oldest & newest, within the bound\\
+Time & depends on picks & exponential & exponential & $\approx\frac{b}{b-1}\times$ BFS\\
+Space (OPEN) & depends on picks & linear, $d(b-1)+1$ & exponential, $b^d$ & linear\\
+Shortest path? & no; returns only $G$ & no & \textbf{yes} & \textbf{yes}, without CLOSED pruning\\
+Complete? & SS1 may loop & not in infinite spaces & \textbf{yes} & \textbf{yes}, without CLOSED pruning \added\\
+Use it when & learning the idea & memory is tight and any solution will do, or solutions are all deep & the shortest path matters and the tree is small & the shortest path matters and memory is tight\\\bottomrule
+\end{tabularx}\end{center}
+The ``use it when'' row is partly \added, combining the lecturer's advice in 2.7 with the properties above. DFID is complete under the same condition as BFS: finitely many neighbours per node.
+
+\newpage
+\section{Week 2: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Framework.} State = node, move = edge. \MoveGen{} returns the set of neighbours; \GoalTest{} returns true or false. The state space is implicit; the search tree depends on the algorithm.
+
+\textbf{OPEN / CLOSED.} OPEN: generated, not inspected. CLOSED: inspected. Test a node when it is \emph{picked}.
+
+\textbf{Problem types.} Planning: the path matters. Configuration: only the state matters.
+
+\textbf{The one-line difference}
+\[\text{DFS: OPEN}\gets\text{newPairs \texttt{++} tail OPEN}\qquad\text{BFS: OPEN}\gets\text{tail OPEN \texttt{++} newPairs}\]
+\textbf{Notation.} \texttt{x : list} adds one element; \texttt{list ++ list} joins. \textbf{head}/\textbf{tail} for lists, \textbf{first}/\textbf{second} for tuples.
+
+\textbf{Path.} Start at the goal's pair, find each parent in CLOSED, stop at null.
+
+\textbf{Formulas}
+\begin{center}\renewcommand{\arraystretch}{1.7}
+\begin{tabular}{@{}ll@{\qquad}ll@{}}\toprule
+Nodes in a full tree & $\dfrac{b^{d+1}-1}{b-1}$ & Leaves and internal nodes & $L=(b-1)I+1$\\[12pt]
+$N_{DFS}$, goal far left & $d+1$ & $N_{BFS}$, goal far left & $\dfrac{b^d-1}{b-1}+1$\\[12pt]
+$N_{BFS}/N_{DFS}$, average & $\approx\dfrac{b+1}{b-1}$ & $N_{DFID}/N_{BFS}$ & $\approx\dfrac{b}{b-1}$\\[8pt]
+OPEN in DFS & $d(b-1)+1$ & OPEN in BFS, level $d$ & $b^d$\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Three pruning cases}
+\begin{itemize}
+\item Case 1, skip OPEN and CLOSED: DFS and BFS build the same tree on the tiny example.
+\item Case 2, skip CLOSED only: repeats on OPEN; the trees differ.
+\item Case 3, skip nothing: DFS may loop for ever; BFS still finds a shortest path.
+\end{itemize}
+\textbf{DFID}
+\begin{itemize}
+\item Bounds 0, 1, 2, \dots{} Stop on a path, or when count = previousCount. Count starts at $-1$.
+\item CLOSED pruning can lose the shortest path: a node reached the long way at the bound blocks the short way.
+\item Store the whole path in each node, or choose the right parent pair.
+\end{itemize}
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item stopping when the goal is generated rather than picked;
+\item ignoring \MoveGen{} order;
+\item saying DFS always finds a path, or that BFS uses linear space;
+\item naming Eight-puzzle moves by the empty cell instead of the tile.
+\end{itemize}
+\textbf{Blind} = uninformed: DFS, BFS and DFID ignore where the goal is. The enemy is \textbf{CombEx}, combinatorial explosion.
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. They run from easy to exam level. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=6pt]
+\item \textbf{(Easy)} Is each a planning or a configuration problem? (a) Sudoku; (b) finding a train route from Chennai to Delhi; (c) seating 10 guests so that no two rivals sit together; (d) solving a 15-puzzle.
+\item \textbf{(Easy)} Evaluate: (a) \textbf{head tail} \texttt{[5,6,7]}; (b) \texttt{(4 : [5]) ++ [6,7]}; (c) \textbf{tail} \texttt{[9]}; (d) \texttt{[1,2] : [3]}; (e) \textbf{head second} \texttt{(a, [b,c], null)}.
+\item \textbf{(Easy)} For the water jugs of capacity 8, 5 and 3, find \MoveGen$(6,2,0)$. Which of these moves cannot be undone in one move?
+\item \textbf{(Medium)} Run DFS on the graph below, skipping nodes on OPEN or CLOSED. Show OPEN and CLOSED after each step, and give the path.
+\begin{center}\small\begin{tabular}{@{}llll@{}}
+S $\to$ (A, B, C) & A $\to$ (S, D) & B $\to$ (S, E) & C $\to$ (S)\\
+D $\to$ (A, H) & H $\to$ (D, G) & E $\to$ (B, G) & G $\to$ (E, H)\end{tabular}\end{center}
+\item \textbf{(Medium)} Run BFS on the same graph with the same rule. Compare its path with your answer to question 4.
+\item \textbf{(Medium)} A search picks $(K,F)$, and $K$ is the goal. CLOSED is ((F,C), (D,B), (C,A), (B,S), (A,S), (S,null)). Reconstruct the path. Which pairs are never used?
+\item \textbf{(Medium)} A tree has $b=4$. How many nodes are on OPEN (a) when DFS has just generated nodes at depth 6 for the first time; (b) when BFS is about to inspect its first node at depth 6?
+\item \textbf{(Exam)} Let $b=3$ and let the goal be at depth $d=4$. (a) Find $N_{DFS}$ and $N_{BFS}$ when the goal is far left and far right. (b) Find the exact averages. (c) For the layer at depth 4, find $(L+I)/L$ exactly and compare it with $b/(b-1)$.
+\item \textbf{(Exam)} Run the slides' DFID, with the CLOSED check, on this graph. What does it return, and why? What is the true shortest path?
+\begin{center}\small\begin{tabular}{@{}llll@{}}
+S $\to$ (P, Q) & P $\to$ (S, R) & Q $\to$ (S, T) & R $\to$ (P, T)\\
+T $\to$ (R, Q, U) & U $\to$ (T, G) & G $\to$ (U) &\end{tabular}\end{center}
+\item \textbf{(Exam)} True or false? Give a reason. (a) BFS without CLOSED finds a shortest path in any finite graph where the goal is reachable. (b) DFS with CLOSED is complete on finite graphs. (c) DFID with no pruning at all reports failure on every finite graph with no reachable goal. (d) DFID is impractical for large $b$ because it repeats so much work.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and counts by running code.
+
+\textbf{1.} (a) Configuration. (b) Planning. (c) Configuration. (d) Planning: the solved board is known, and you want the moves.
+
+\textbf{2.} (a) \texttt{6}. (b) \texttt{[4,5,6,7]}. (c) \texttt{[ ]}. (d) \texttt{[[1,2],3]}, because the left side of \texttt{:} is one element. (e) \texttt{b}.
+
+\textbf{3.} $(3,5,0)$ by $8\to5$; $(3,2,3)$ by $8\to3$; $(8,0,0)$ by $5\to8$; and $(6,0,2)$ by $5\to3$. The moves to $(3,5,0)$ and $(8,0,0)$ cannot be undone in one move. From $(3,5,0)$ you can only empty the whole 5-litre jug into the 8, or fill the 3. From $(8,0,0)$ you can only fill the 5 or the 3.
+
+\textbf{4. DFS}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B,C & (A,S) (B,S) (C,S) & (S,null)\\
+2 & A & D & (D,A) (B,S) (C,S) & (A,S) (S,null)\\
+3 & D & H & (H,D) (B,S) (C,S) & (D,A) (A,S) (S,null)\\
+4 & H & G & (G,H) (B,S) (C,S) & (H,D) (D,A) (A,S) (S,null)\\
+5 & G & \multicolumn{3}{l}{\textbf{goal}: reconstruct the path from (G,H)}\\
+\bottomrule\end{tabularx}\end{center}
+Path: $S,A,D,H,G$, with 4 moves.
+
+\textbf{5. BFS}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}cclYY@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after} (head first) & \textbf{CLOSED after} (newest first)\\\midrule
+0 & -- & -- & (S,null) & ( )\\
+1 & S & A,B,C & (A,S) (B,S) (C,S) & (S,null)\\
+2 & A & D & (B,S) (C,S) (D,A) & (A,S) (S,null)\\
+3 & B & E & (C,S) (D,A) (E,B) & (B,S) (A,S) (S,null)\\
+4 & C & none & (D,A) (E,B) & (C,S) (B,S) (A,S) (S,null)\\
+5 & D & H & (E,B) (H,D) & (D,A) (C,S) (B,S) (A,S) (S,null)\\
+6 & E & G & (H,D) (G,E) & (E,B) (D,A) (C,S) (B,S) (A,S) (S,null)\\
+7 & H & none & (G,E) & (H,D) (E,B) (D,A) (C,S) (B,S) (A,S) (S,null)\\
+8 & G & \multicolumn{3}{l}{\textbf{goal}: reconstruct the path from (G,E)}\\
+\bottomrule\end{tabularx}\end{center}
+Path: $S,B,E,G$, with 3 moves. This is shorter than the DFS path, but BFS inspected 8 nodes and DFS only 5. BFS guarantees quality, not less work.
+
+\textbf{6.} $(K,F)\to(F,C)\to(C,A)\to(A,S)\to(S,\text{null})$, so the path is $S,A,C,F,K$. The pairs $(D,B)$ and $(B,S)$ are never used: they belong to a branch that did not lead to the goal.
+
+\textbf{7.} (a) $d(b-1)+1=6\times3+1=\mathbf{19}$. (b) $b^d=4^6=\mathbf{4096}$.
+
+\textbf{8.} (a) Far left: $N_{DFS}=d+1=5$ and $N_{BFS}=\frac{3^4-1}{2}+1=41$. Far right: both are $\frac{3^5-1}{2}=121$.
+
+(b) $N_{DFS}=(5+121)/2=63$ and $N_{BFS}=(41+121)/2=81$.
+
+(c) $L=3^4=81$ and $I=(81-1)/2=40$, so $(L+I)/L=121/81\approx1.494$. The approximation $b/(b-1)=1.5$ is very close.
+
+\needspace{14\baselineskip}\textbf{9.} With the CLOSED check:
+\begin{center}\small
+\begin{tabular}{@{}cllc@{}}\toprule
+\textbf{Bound} & \textbf{Inspected, in order} & \textbf{Result} & \textbf{Count}\\\midrule
+0 & S & no goal & 0\\
+1 & S, P, Q & no goal & 2\\
+2 & S, P, R, Q, T & no goal & 4\\
+3 & S, P, R, T, Q & no goal & 4\\
+\bottomrule\end{tabular}\end{center}
+At bound 3, DFS reaches $T$ through $S,P,R$ at depth 3. $T$ is at the bound, so it is not expanded, and it goes on CLOSED. When $Q$ is inspected, its child $T$ is blocked. The count is 4 again, so DFID stops and \textbf{returns the empty list}. A path does exist: the shortest is $S,Q,T,U,G$, with 4 moves. So with the CLOSED check, DFID can lose not just the shortest path but \emph{any} path. Without the check, bound 4 finds it.
+
+\textbf{10.} (a) \textbf{True.} BFS still inspects paths in order of length, so it reaches the goal's level. Repeats cost time, not correctness.
+
+(b) \textbf{True.} Each node is added at most once, so the search ends. Every node reachable from $S$ is eventually inspected, so a reachable goal is found.
+
+(c) \textbf{False.} If the graph has a reachable cycle, longer and longer walks round it keep producing new nodes. The count grows every time and the loop never stops.
+
+(d) \textbf{False.} The overhead factor is $b/(b-1)$, which gets \emph{closer} to 1 as $b$ grows. For $b=10$ it is only about 11\%.
+
+\end{document}

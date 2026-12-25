@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Lookahead search stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:400px;max-width:900px;margin:auto}.scroll.tall{max-height:380px;overflow:auto}
+.row{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center;padding:5px 6px;border-radius:6px}.row.cur{background:var(--tint)}.row>b{font-size:17px}.vals{display:flex;flex-wrap:wrap;gap:7px}.v{display:grid;place-items:center;width:46px;height:46px;border:2px solid var(--ink);border-radius:6px;font-weight:700;font-size:16px;line-height:1.05;position:relative}.v small{font-size:11px;font-weight:600}.v.on{background:var(--ink);color:var(--bg)}.v.try{background:var(--hot);border-color:var(--hot);color:var(--onhot)}.v.gone{border:1.5px dashed var(--line);color:var(--mute);font-weight:400}.v.now{border:2.5px dashed var(--hot);color:var(--hot)}.v.failed{border-color:var(--line);color:var(--mute);text-decoration:line-through}.v.na{border-color:transparent;color:var(--line)}
+</style></head><body><main>
+<h1>Lookahead search stepper</h1>
+<div class="bar"><label>Algorithm<select id="alg"><option value="fc">Forward checking</option><option value="bt">Backtracking, no lookahead</option><option value="pla">Partial lookahead</option><option value="fla">Full lookahead</option><option value="ac">Arc consistency lookahead</option></select></label>
+<label>Example<select id="ex"></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="cyc">Next dead end</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))">
+<section class="panel"><h2>Variables, in the order they are tried</h2><div id="rows"></div><p class="mute" style="margin-top:10px">Dark: assigned. Brick: being tried. Dashed: deleted by lookahead, with the variable that caused it below. Struck through: tried and failed here.</p></section>
+<section class="panel"><h2>Assignment so far</h2><div id="open" class="list"></div><h2>Trace</h2><div class="scroll tall"><table id="trace"></table></div></section></div>
+<section class="panel gap"><h2>All algorithms on this problem</h2><div class="scroll"><table id="cmp"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the problem</h2>
+<label>One line for each variable, in the order to try them, such as x: 1 2 3. Then one line for each constraint, such as x y: 1-2 1-3, or x y: != (also = and &lt;). For queens k rows apart, write x y: queens k.<textarea id="src" spellcheck="false" style="min-height:230px"></textarea></label><button id="apply">Use this problem</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+function parse(t){const D={},at={},E=[],R={};
+  t.split('\n').forEach((l,i)=>{l=l.trim();if(!l)return;const bad=m=>{throw Error(`Line ${i+1}: ${m}`)};let m;
+    if(m=l.match(/^(\w+)\s*(?:@\s*([\d.]+)\s+([\d.]+)\s*)?:\s*(.*)$/)){const v=m[4].split(/[\s,]+/).filter(Boolean);if(!v.length)bad('give at least one value');if(D[m[1]])bad(`${m[1]} is defined twice`);if(new Set(v).size<v.length)bad('a value is repeated');D[m[1]]=v;if(m[2])at[m[1]]=[+m[2],+m[3]]}
+    else if(m=l.match(/^(\w+)\s+(\w+)\s*:\s*(.+)$/)){const [,x,y,c]=m;if(!D[x]||!D[y])bad('define both variables above the constraint');if(x==y)bad('a constraint needs two different variables');if(R[x+' '+y]||R[y+' '+x])bad('this pair already has a constraint');
+      const qd=c.trim().match(/^queens (\d+)$/),nu=v=>isNaN(+v)?v.charCodeAt(0):+v,op=qd?(a,b)=>a!=b&&Math.abs(nu(a)-nu(b))!=+qd[1]:{'!=':(a,b)=>a!=b,'=':(a,b)=>a==b,'<':(a,b)=>+a<+b}[c.trim()];let P;
+      if(op)P=D[x].flatMap(a=>D[y].filter(b=>op(a,b)).map(b=>[a,b]));
+      else P=c.trim().split(/[\s,]+/).map(w=>{for(let k=1;k<w.length;k++)if(w[k]=='-'&&D[x].includes(w.slice(0,k))&&D[y].includes(w.slice(k+1)))return [w.slice(0,k),w.slice(k+1)];bad(`“${w}” is not a pair of values from ${x} and ${y}`)});
+      E.push([x,y]);R[x+' '+y]=P;R[y+' '+x]=P.map(p=>[p[1],p[0]])}
+    else bad(`cannot read “${l}”`)});
+  if(Object.keys(D).length<2||!E.length)throw Error('Give at least two variables and one constraint');return {D,at,E,R}}
+
+const NAME={bt:'Backtracking',fc:'Forward checking',pla:'Partial lookahead',fla:'Full lookahead',ac:'Arc consistency lookahead'};
+// Every level works on its own copy of the domains, so going back any number of levels undoes the right deletions.
+function look(n,alg,cap=6000){
+  const V=Object.keys(n.D),N=V.length,A={},steps=[],st={tried:0,assigned:0},J=(x,y)=>n.R[x+' '+y],ok=(x,a,y,b)=>!J(x,y)||J(x,y).some(p=>p[0]==a&&p[1]==b);let failed={},full=false;
+  const push=(k,D,W,o)=>{if(steps.length>=cap){full=true;return}steps.push({k,D:Object.fromEntries(V.map(v=>[v,[...D[v]]])),W:{...W},A:{...A},F:Object.fromEntries(Object.entries(failed).map(([v,l])=>[v,[...l]])),...o})};
+  const rev=(D,x,y)=>{if(!J(x,y))return [];const g=D[x].filter(a=>!D[y].some(b=>ok(x,a,y,b)));D[x]=D[x].filter(a=>!g.includes(a));return g};
+  function select(i,D,W,a){const x=V[i],E=Object.fromEntries(V.map(v=>[v,[...D[v]]])),U={...W},fut=V.slice(i+1);E[x]=[a];
+    const done=(v,g,c)=>{if(g.length){for(const b of g)U[v+' '+b]=c;push('del',E,U,{x,a,v,g,c,msg:c==x?`${x} = ${a} rules out ${g.join(', ')} in ${v}.`:`${g.join(', ')} in ${v} ${g.length>1?'have':'has'} no partner left in ${c}, so delete ${g.length>1?'them':'it'}.`})}
+      if(!E[v].length){push('empty',E,U,{x,a,v,msg:`The domain of ${v} is empty, so ${x} = ${a} cannot work.`});return false}return true};
+    for(const y of fut)if(!done(y,rev(E,y,x),x))return null;
+    if(alg=='pla'||alg=='fla')for(let p=0;p<fut.length;p++)for(const z of alg=='pla'?fut.slice(p+1):fut.filter(q=>q!=fut[p]))if(!done(fut[p],rev(E,fut[p],z),z))return null;
+    if(alg=='ac'){const Q=[];for(const y of fut)for(const z of fut)if(y!=z&&J(y,z))Q.push([y,z]);while(Q.length){const [y,z]=Q.shift(),g=rev(E,y,z);if(!done(y,g,z))return null;if(g.length)for(const w of fut)if(w!=y&&w!=z&&J(w,y))Q.push([w,y])}}
+    return [E,U]}
+  function f(i,D,W){if(i==N){push('solution',D,W,{msg:`Every variable has a value. Solution: ${V.map(v=>`${v} = ${A[v]}`).join(', ')}.`});return {...A}}
+    const x=V[i];failed[x]=[];
+    for(const a of D[x]){st.tried++;push('try',D,W,{x,a,msg:`Try ${x} = ${a}.`+(alg=='bt'||i==N-1?'':' Look ahead at the variables still to come.')});let E=D,U=W;
+      if(alg=='bt'){const y=V.slice(0,i).find(y=>!ok(x,a,y,A[y]));if(y){failed[x].push(a);push('clash',D,W,{x,c:y,msg:`${x} = ${a} clashes with ${y} = ${A[y]}.`,val:a});continue}}
+      else{const r=select(i,D,W,a);if(!r){failed[x].push(a);push('reject',D,W,{x,val:a,msg:`Undo the deletions made for ${x} = ${a} and reject it.`});continue}[E,U]=r}
+      st.assigned++;A[x]=a;push('assign',E,U,{x,val:a,msg:`Assign ${x} = ${a}.`+(i<N-1?` Go on to ${V[i+1]}.`:'')});const r=f(i+1,E,U);if(r||full&&st.tried>200000)return r;delete A[x];failed[x].push(a)}
+    delete failed[x];push('null',D,W,{x,msg:i?`${x} has no values left. Go back to ${V[i-1]} and undo what ${V[i-1]} = ${A[V[i-1]]} deleted.`:`${x} has no values left, and it is the first variable. There is no solution.`});return null}
+  push('start',n.D,{},{msg:`${NAME[alg]}. The order is ${V.join(', ')}.`});const solution=f(0,copy(n.D),{});if(full)steps.push({...steps[steps.length-1],msg:'The list of steps stops here because the search is long. The table below has the full counts.'});return {steps,solution,...st}}
+const copy=D=>Object.fromEntries(Object.entries(D).map(([k,v])=>[k,[...v]]));
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const Q=m=>{const v='abcdefgh'.slice(0,m).split('').join(' '),q=[...Array(m)].map((_,i)=>`q${i+1}`);return q.map(x=>`${x}: ${v}`).join('\n')+'\n'+q.flatMap((x,i)=>q.slice(i+1).map((y,j)=>`${x} ${y}: queens ${j+1}`)).join('\n')};
+const EX=[{n:'Seven-region map, slide 77',t:'G: w r b\nD: g b m\nB: b g\nF: r w\nE: g r w\nA: r b\nC: r b\nG E: !=\nG F: !=\nD F: !=\nD C: !=\nB E: !=\nB A: !=\nB C: !=\nF C: !=\nE A: !=\nA C: !='},{n:'6-queens, slide 69',t:Q(6)},{n:'4-queens',t:Q(4)},{n:'8-queens',t:Q(8)},{n:'Three regions, two colours (no solution)',t:'X: 1 2\nY: 1 2\nZ: 1 2\nX Y: !=\nY Z: !=\nX Z: !='}];
+let st={ex:0,src:EX[0].t,i:0},n,run,timer=0;
+function load(){n=parse(st.src);run=look(n,$('alg').value)}
+function rows(s){return Object.keys(n.D).map(v=>`<div class="row ${v==s.x?'cur':''}"><b>${esc(v)}</b><div class="vals">${n.D[v].map(a=>{const has=v in s.A,on=s.A[v]==a,tr=!has&&v==s.x&&s.a==a&&['try','del','empty'].includes(s.k),now=s.k=='del'&&v==s.v&&s.g.includes(a),fail=!on&&s.F[v]?.includes(a),gone=!s.D[v].includes(a)&&!(v in s.F),c=on?'on':tr?'try':now?'now':fail?'failed':gone||s.W[v+' '+a]&&!s.D[v].includes(a)?'gone':has||v==s.x&&!s.D[v].includes(a)&&!s.W[v+' '+a]?'':'' ;return `<span class="v ${c}">${esc(a)}${(c=='gone'||c=='now')&&s.W[v+' '+a]?`<small>by ${esc(s.W[v+' '+a])}</small>`:''}</span>`}).join('')}</div></div>`).join('')}
+function show(){const s=run.steps[st.i],L=run.steps.length-1;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;$('rows').innerHTML=rows(s);
+  $('open').innerHTML=Object.entries(s.A).map(([v,a])=>`<b>${esc(v)} = ${esc(a)}</b>`).join('')||'<span class="mute">empty</span>';
+  $('trace').innerHTML='<tr><th>Step</th><th>What happened</th></tr>'+run.steps.slice(Math.max(0,st.i-60),st.i+1).map((q,j)=>[q,j+Math.max(0,st.i-60)]).map(([q,j])=>`<tr class="${j==st.i?'now':''}"><td>${j}</td><td>${esc(q.msg)}</td></tr>`).reverse().join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){const c=$('alg').value;$('cmp').innerHTML='<tr><th>Algorithm</th><th>Values tried</th><th>Values assigned</th><th>First solution</th></tr>'+['bt','fc','pla','fla','ac'].map(a=>{const r=look(n,a,1);return `<tr class="${a==c?'now':''}"><td><b>${NAME[a]}</b></td><td>${r.tried}</td><td>${r.assigned}</td><td>${r.solution?esc(Object.values(r.solution).join(' ')):'none'}</td></tr>`}).join('')}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();compare();$('ex').value=st.ex;$('src').value=st.src;show()}
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own problem</option>';
+$('alg').onchange=redo;$('cyc').onclick=()=>{halt();const k=run.steps.findIndex((q,j)=>j>st.i&&(q.k=='empty'||q.k=='null'));go(k<0?1e9:k)};
+$('ex').onchange=e=>{Object.assign(st,{ex:+e.target.value,src:EX[e.target.value].t});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1400);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(bt|fc|pla|fla|ac)(\d)-(\d+)$/);if(hm){$('alg').value=hm[1];Object.assign(st,{ex:+hm[2],src:EX[hm[2]].t})}redo();go(hm?+hm[3]:0);
+}
+</script></body></html>

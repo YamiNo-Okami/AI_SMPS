@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>AO* stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:400px;max-width:900px;margin:auto}.scroll.tall{max-height:380px;overflow:auto}
+#pic{min-width:520px;max-width:900px}#pic .live{cursor:pointer}.yes{color:var(--good);font-weight:700}.no{color:var(--hot);font-weight:700}
+</style></head><body><main>
+<h1>AO* stepper</h1>
+<div class="bar"><label>Example<select id="ex"></select></label>
+<label>Cost of every edge<input id="ec" type="number" min="0" max="999" style="width:110px"></label>
+<label>Which live node to expand<select id="rule"><option value="slides">Lecture order (slide 31 corrected)</option><option value="hi">Highest estimate first</option><option value="lo">Lowest estimate first</option></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="cyc">Next expansion</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<section class="panel gap"><h2>Graph so far</h2><div class="scroll"><svg id="pic" role="img" aria-label="AND-OR graph"></svg></div>
+<p class="mute" style="margin-top:8px">Number in a box: current cost estimate. Curved line: AND, all of these are needed. Thick edge: marked best option. Double box: solved. Brick box: live, and on the marked path. Click a brick box to expand that node next. Faint: not generated yet.</p></section>
+<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+<section class="panel"><h2>Options at each expanded node</h2><div class="scroll"><table id="opts"></table></div></section>
+<section class="panel"><h2>Is the answer optimal?</h2><p id="best" style="margin-bottom:10px"></p><div class="scroll tall"><table id="adm"></table></div></section></div>
+<section class="panel gap"><h2>Trace</h2><div class="scroll tall"><table id="trace"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the graph</h2>
+<label>One node on each line, root first: name, estimate, then its options. In A+B both are needed. A bar separates two options. B/3 gives that edge its own cost. A node with no options is primitive: already solved, at the cost given. Write “none” for a dead end.<textarea id="src" spellcheck="false"></textarea></label>
+<button id="apply">Use this graph</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+const BIG=1e6;
+function parse(t){const g={},order=[];t.split('\n').map(l=>l.trim()).filter(Boolean).forEach((l,i)=>{const m=l.match(/^(\w+)\s+(\d+)\s*:?\s*(.*)$/);if(!m)throw Error(`Line ${i+1}: write a name, a number, then the options`);const [,n,h,r]=m;if(g[n])throw Error(`Node ${n} is defined twice`);
+    const dead=r.trim()=='none',o=dead||!r.trim()?[]:r.split('|').map(p=>p.split('+').map(c=>{const k=c.trim().match(/^(\w+)(?:\/(\d+))?$/);if(!k)throw Error(`Line ${i+1}: cannot read “${c.trim()}”`);return {c:k[1],e:k[2]===undefined?null:+k[2]}}));g[n]={h:+h,o,dead,prim:!dead&&!o.length};order.push(n)});
+  if(!order.length)throw Error('Give at least one node');for(const n of order)for(const o of g[n].o)for(const x of o)if(!g[x.c])throw Error(`Node ${x.c} is used but has no line of its own`);
+  const col={};const v=n=>{if(col[n]==1)throw Error(`There is a loop through node ${n}`);if(col[n])return;col[n]=1;g[n].o.flat().forEach(x=>v(x.c));col[n]=2};order.forEach(v);return {g,order,root:order[0]}}
+const cap=v=>Math.min(v,BIG),fmt=v=>v>=BIG?'∞':String(v);
+function aostar(P,ec,rule,picks=[]){const {g,root}=P,cost={[root]:g[root].h},solved={[root]:g[root].prim},mark={},exp=new Set(),par={},steps=[],used=[];
+  const val=(n,o)=>cap(o.reduce((s,x)=>s+cost[x.c]+(x.e??ec),0));
+  const live=()=>{const U=[],q=[root],seen=new Set();while(q.length){const n=q.shift();if(seen.has(n))continue;seen.add(n);if(exp.has(n)){if(mark[n]!=null)g[n].o[mark[n]].forEach(x=>q.push(x.c))}else if(!solved[n])U.push(n)}return U};
+  const below=a=>{const q=[a],s=new Set();while(q.length){const x=q.pop();if(exp.has(x))g[x].o.flat().forEach(y=>{if(!s.has(y.c)){s.add(y.c);q.push(y.c)}})}return s};
+  const snap=o=>steps.push({cost:{...cost},solved:{...solved},mark:{...mark},exp:[...exp],U:live(),k:used.length,...o});
+  snap({msg:`Start with the root ${root}. Its estimate is ${cost[root]}.`,kind:'start'});
+  while(!solved[root]&&cost[root]<BIG){const U=live();let n=picks[used.length];if(!U.includes(n))n=U.reduce((a,b)=>rule=='lo'?(cost[b]<cost[a]?b:a):(cost[b]>cost[a]?b:a));used.push(n);exp.add(n);const fresh=[];
+    for(const x of g[n].o.flat()){(par[x.c]??=new Set()).add(n);if(cost[x.c]===undefined){cost[x.c]=g[x.c].h;solved[x.c]=g[x.c].prim;fresh.push(x.c)}}
+    snap({n,kind:'expand',Ub:U,msg:`Forward phase. Follow the marked edges: the live nodes are ${U.join(', ')}. Expand ${n}.`+(g[n].dead?' It has no successors.':fresh.length?` New nodes: ${fresh.join(', ')}.`:' Its children are in the graph already.')});
+    const M=new Set([n]);while(M.size){const D=[...M].sort((a,b)=>a<b?-1:1).find(m=>{const b=below(m);return ![...M].some(x=>x!=m&&b.has(x))});M.delete(D);const oc=cost[D],os=solved[D],om=mark[D],vs=g[D].o.map(o=>val(D,o));
+      if(!vs.length)cost[D]=BIG;else{const b=Math.min(...vs),cand=vs.map((v,i)=>v==b?i:-1).filter(i=>i>=0),ok=i=>g[D].o[i].every(x=>solved[x.c]);let k=cand.includes(om)&&ok(om)?om:cand.find(ok);if(k===undefined)k=cand.includes(om)?om:cand[0];cost[D]=b;mark[D]=k;solved[D]=ok(k)}
+      const ch=cost[D]!=oc||solved[D]!=os;if(ch||D==n)(par[D]||[]).forEach(p=>M.add(p));
+      const nm=o=>o.map(x=>x.c).join('+');snap({D,kind:'back',vs,msg:`Backward phase at ${D}. `+(vs.length?`${vs.length>1?'Options':'Only option'}: ${g[D].o.map((o,i)=>`${nm(o)} costs ${fmt(vs[i])}`).join(', ')}. Mark ${nm(g[D].o[mark[D]])}. `:'')+(cost[D]!=oc?`The cost of ${D} goes from ${fmt(oc)} to ${fmt(cost[D])}.`:`The cost of ${D} stays ${fmt(cost[D])}.`)+(om!=null&&om!=mark[D]?' The marker has moved.':'')+(solved[D]&&!os?` Everything below the marked edges is solved, so ${D} is solved.`:'')})}}
+  steps[steps.length-1].msg+=solved[root]?` The root is solved: stop. The solution costs ${cost[root]}.`:' The root cannot be solved: stop.';return {steps,picks:used,cost:solved[root]?cost[root]:null}}
+function truth(P,ec){const m={},f=n=>m[n]??=(P.g[n].prim?P.g[n].h:P.g[n].dead?BIG:cap(Math.min(...P.g[n].o.map(o=>cap(o.reduce((s,x)=>s+f(x.c)+(x.e??ec),0))))));P.order.forEach(f);return m}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const LG=`S 21: A+B | C+D
+A 6: E+F | p
+B 7: G+H
+C 4: G+H | J
+D 5: q+r | M
+E 6: t+u
+F 8: u
+G 3: v
+H 4: v
+J 7: K | L | M
+K 9: p | L
+L 10: w
+M 10: w
+p 0
+q 0
+r 0
+t 0
+u 0
+v 0
+w 0`,POS={S:[330,30],A:[110,130],B:[190,130],C:[420,130],D:[520,130],q:[660,130],r:[660,200],G:[240,230],H:[340,230],E:[55,310],F:[130,310],v:[290,310],J:[480,310],K:[400,400],L:[500,400],M:[600,400],t:[45,400],u:[125,400],p:[250,490],w:[560,490]};
+const EX=[{n:'Lecture graph, edges cost 1 (slides 26 to 29)',t:LG,ec:1,pos:POS,pk:['S','D','C','J','G','H']},{n:'Lecture graph, edges cost 10 (slides 30 to 34)',t:LG,ec:10,pos:POS,pk:['S','D','B','C','H','J','G','A','K']},{n:'First illustration (slides 20 and 21)',t:`G 45: A/4 | B/3+C/2
+A 42: D/4+E/3 | F/3+H/2
+B 22
+C 24
+D 23
+E 24
+F 22
+H 18`,ec:1,pk:[]},{n:'Planning an outing (slide 8)',t:`Plan 0: Outing+Movie+Dinner
+Outing 0: Mall | Beach
+Movie 0: Matrix | AI | Bhuvan | Seven
+Dinner 0: Pizza | Saravana
+Mall 0: none
+Beach 0
+Matrix 0
+AI 0: none
+Bhuvan 0
+Seven 0: none
+Pizza 0: none
+Saravana 0`,ec:1,pk:[]}];
+let st={ex:0,src:EX[0].t,ec:EX[0].ec,i:0,rule:'slides',pk:EX[0].pk,own:null},P,run,T,pos,timer=0;
+function layout(){if(EX[st.ex]?.pos)return EX[st.ex].pos;const d={},f=(n,k)=>{if(d[n]>=k)return;d[n]=k;P.g[n].o.flat().forEach(x=>f(x.c,k+1))};f(P.root,0);const R=[];P.order.forEach(n=>{if(d[n]!=null)(R[d[n]]??=[]).push(n)});const W=Math.max(640,Math.max(...R.map(r=>r.length))*92),o={};
+  R.forEach((r,k)=>{if(k)r.sort((a,b)=>av(a)-av(b));r.forEach((n,i)=>o[n]=[W*(i+.5)/r.length,34+k*104]);function av(n){const p=P.order.filter(m=>o[m]&&P.g[m].o.flat().some(x=>x.c==n));return p.length?p.reduce((s,m)=>s+o[m][0]+P.g[m].o.flat().findIndex(x=>x.c==n),0)/p.length:0}});return o}
+function load(){P=parse(st.src);pos=layout();T=truth(P,st.ec);run=aostar(P,st.ec,st.rule,st.own||(st.rule=='slides'?st.pk:[]))}
+function draw(s){const xs=Object.values(pos),W=Math.max(...xs.map(p=>p[0]))+60,H=Math.max(...xs.map(p=>p[1]))+44,ex=new Set(s.exp);let e='',b='';
+  for(const n in pos){const g=P.g[n],[x,y]=pos[n],gen=s.cost[n]!==undefined,open=ex.has(n);
+    g.o.forEach((o,k)=>{const m=open&&s.mark[n]==k;o.forEach(c=>{const [u,v]=pos[c.c];e+=`<path d="M${x} ${y}L${u} ${v}" stroke="${C(m?'ink':open?'mute':'line')}" stroke-width="${m?5:open?1.6:1}" ${open?'':'opacity=".6"'} fill="none"/>`;if(c.e!=null)e+=`<text x="${x+(u-x)*.6+9}" y="${y+(v-y)*.6}" fill="${C('mute')}">${c.e}</text>`});
+      if(o.length>1&&(open||!gen||1)){const an=o.map(c=>Math.atan2(pos[c.c][1]-y,pos[c.c][0]-x)).sort((a,b)=>a-b),r=44,a=an[0],z=an[an.length-1];e+=`<path d="M${x+r*Math.cos(a)} ${y+r*Math.sin(a)}A${r} ${r} 0 0 1 ${x+r*Math.cos(z)} ${y+r*Math.sin(z)}" fill="none" stroke="${C(open?(m?'ink':'mute'):'line')}" stroke-width="2"/>`}});
+    const lv=s.U.includes(n),now=n==s.n||n==s.D,sol=s.solved[n],w=54,h=28,fill=lv?'hot':now?'ink':'panel',tx=lv?'onhot':now?'bg':gen?'ink':'mute';
+    b+=`<g ${lv?`class="live" data-n="${esc(n)}" tabindex="0" role="button" aria-label="Expand ${esc(n)}"`:''} ${gen?'':'opacity=".45"'}>`+(sol?`<rect x="${x-w/2-4}" y="${y-h/2-4}" width="${w+8}" height="${h+8}" rx="6" fill="${C('panel')}" stroke="${C('good')}" stroke-width="2.5"/>`:'')+`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="4" fill="${C(fill)}" stroke="${C(sol?'good':gen?'ink':'line')}" stroke-width="2"/><text x="${x}" y="${y}" fill="${C(tx)}">${n.length>3?'':esc(n)+' '}${gen?fmt(s.cost[n]):''}</text>`+(n.length>3?`<text x="${x}" y="${y+h/2+13}" fill="${C('ink')}" style="font-size:12px">${esc(n)}</text>`:'')+'</g>'}
+  $('pic').setAttribute('viewBox',`0 0 ${W} ${H}`);$('pic').innerHTML=e+b}
+const nm=o=>o.map(x=>x.c).join(' + ');
+function show(){const s=run.steps[st.i],L=run.steps.length-1,end=st.i==L;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;draw(s);
+  $('opts').innerHTML='<tr><th>Node</th><th>Option</th><th>Cost now</th><th></th></tr>'+s.exp.filter(n=>s.mark[n]!=null).map(n=>P.g[n].o.map((o,k)=>`<tr class="${s.D==n?'now':''}"><td>${k?'':`<b>${esc(n)}</b>`}</td><td>${esc(nm(o))}</td><td>${fmt(cap(o.reduce((q,x)=>q+s.cost[x.c]+(x.e??st.ec),0)))}</td><td>${s.mark[n]==k?'<b>marked</b>':''}</td></tr>`).join('')).join('');
+  const bad=P.order.filter(n=>!P.g[n].prim&&P.g[n].h>T[n]);$('best').innerHTML=(end?(run.cost==null?'No solution was found.':`AO* found cost <b>${run.cost}</b>. The true optimum is <b>${fmt(T[P.root])}</b>, so the answer is ${run.cost==T[P.root]?'<span class="yes">optimal</span>':'<span class="no">not optimal</span>'}. `):'')+(bad.length?`The estimate is too high at ${esc(bad.join(', '))}, so optimality is <span class="no">not guaranteed</span>.`:'No estimate is too high, so the answer is <span class="yes">guaranteed optimal</span>.');
+  $('adm').innerHTML='<tr><th>Node</th><th>Estimate</th><th>True cost</th><th></th></tr>'+P.order.filter(n=>!P.g[n].prim).map(n=>`<tr><td><b>${esc(n)}</b></td><td>${P.g[n].h}</td><td>${fmt(T[n])}</td><td>${P.g[n].h>T[n]?'<span class="no">too high</span>':'fine'}</td></tr>`).join('');
+  $('trace').innerHTML='<tr><th>Step</th><th>Phase</th><th>Node</th><th>Its cost</th><th>Root</th><th>Live nodes</th></tr>'+run.steps.slice(0,st.i+1).map((q,j)=>`<tr class="${j==st.i?'now':''}"><td>${j}</td><td>${{start:'start',expand:'expand',back:'back up'}[q.kind]}</td><td><b>${esc(q.D||q.n||P.root)}</b></td><td>${fmt(q.cost[q.D||q.n||P.root])}${q.solved[q.D||q.n||P.root]?', solved':''}</td><td>${fmt(q.cost[P.root])}</td><td>${q.kind=='expand'?'':esc(q.U.join(', '))}</td></tr>`).reverse().join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('cyc').disabled=$('play').disabled=end;if(end)halt()}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();$('ex').value=st.ex;$('src').value=st.src;$('ec').value=st.ec;const sl=!!st.pk?.length;$('rule').options[0].hidden=$('rule').options[0].disabled=!sl;if(!sl&&st.rule=='slides')st.rule='hi';$('rule').value=st.rule;show()}
+function pick(n){const s=run.steps[st.i],k=s.k;if(!s.U.includes(n))return;halt();let i=st.i;if(s.kind=='expand')return;st.own=[...run.picks.slice(0,k),n];load();const j=run.steps.findIndex(q=>q.kind=='expand'&&q.k==k+1);go(j)}
+$('pic').onclick=e=>{const g=e.target.closest('.live');if(g)pick(g.dataset.n)};$('pic').onkeydown=e=>{const g=e.target.closest('.live');if(g&&(e.key=='Enter'||e.key==' ')){e.preventDefault();pick(g.dataset.n)}};
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own graph</option>';
+$('ec').onchange=e=>{st.ec=Math.max(0,Math.min(999,Math.round(+e.target.value)||0));st.own=null;redo()};$('rule').onchange=e=>{st.rule=e.target.value;st.own=null;redo()};
+$('cyc').onclick=()=>{halt();const k=run.steps.findIndex((q,j)=>j>st.i&&q.kind=='expand');go(k<0?1e9:k)};
+$('ex').onchange=e=>{const x=EX[e.target.value];Object.assign(st,{ex:+e.target.value,src:x.t,ec:x.ec,pk:x.pk,own:null,rule:x.pk.length?'slides':'hi'});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value,pk:[],own:null,rule:st.rule=='slides'?'hi':st.rule});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{halt();st.own=null;load();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1800);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(\d)-(\d+)$/);if(hm){const x=EX[hm[1]];Object.assign(st,{ex:+hm[1],src:x.t,ec:x.ec,pk:x.pk,rule:x.pk.length?'slides':'hi'})}redo();go(hm?+hm[2]:0);
+}
+</script></body></html>

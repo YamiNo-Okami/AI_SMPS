@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>A* stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+</style></head><body><main>
+<h1>A* stepper</h1>
+<div class="bar"><label>Algorithm<select id="alg"><option value="f">A*, lowest f = g + h</option><option value="g">Dijkstra / Branch and Bound, lowest g</option><option value="h">Best First, lowest h</option></select></label>
+<label>Heuristic<select id="heur"><option value="m">Manhattan</option><option value="e">Euclidean</option><option value="z">Zero everywhere</option><option value="x">Manhattan × 2 (may overestimate)</option></select></label>
+<label>Example<select id="ex"></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<div class="two">
+<section class="panel"><h2>Graph, with the best path found so far to each node</h2><svg id="pic" role="img" aria-label="Search graph"></svg><p class="mute">In each circle: name, then g + h. Solid brick: just picked. Brick outline: on OPEN. Dark: on CLOSED. Dark lines are parent pointers. Thick brick: solution.</p></section>
+<section class="panel"><h2 id="oh"></h2><div id="open" class="list"></div><h2>CLOSED, in the order picked</h2><div id="closed" class="list"></div><h2>Trace</h2><div class="scroll"><table id="trace"></table></div></section></div>
+<section class="panel gap"><h2>All three on this graph</h2><div class="scroll"><table id="cmp"></table></div><p id="adm" style="margin-top:10px"></p></section>
+<section class="panel edit"><h2 style="margin:0">Edit the graph</h2>
+<label>Nodes: name x y, with an optional fixed h. Edges: two names and a cost. Use A &gt; B 5 for a one-way edge.<textarea id="src" spellcheck="false"></textarea></label>
+<label>Start<input id="start"></label><label>Goal<input id="goal"></label><button id="apply">Use this graph</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+const rnd=x=>Math.round(x*10)/10;
+function parse(t){const xy={},fix={},g={};t.split('\n').forEach((l,i)=>{l=l.trim();if(!l)return;let m;
+  if(m=l.match(/^(\w{1,3})\s+(-?[\d.]+)\s+(-?[\d.]+)(?:\s+([\d.]+))?$/)){xy[m[1]]=[+m[2],+m[3]];g[m[1]]??={};if(m[4]!=null)fix[m[1]]=+m[4]}
+  else if(m=l.match(/^(\w{1,3})\s*(>)?\s*(\w{1,3})\s+([\d.]+)$/)){if(!xy[m[1]]||!xy[m[3]])throw Error(`Line ${i+1}: define both nodes above their edges`);if(!(+m[4]>0))throw Error(`Line ${i+1}: the cost must be more than 0`);g[m[1]][m[3]]=+m[4];if(!m[2])g[m[3]][m[1]]=+m[4]}
+  else throw Error(`Line ${i+1}: cannot read “${l}”`)});
+  for(const k in g)g[k]=Object.fromEntries(Object.entries(g[k]).sort((a,b)=>a[0]<b[0]?-1:1));return {xy,fix,g}}
+function heur(d,goal,kind){const h={},[a,b]=d.xy[goal];for(const k in d.xy){const [x,y]=d.xy[k],m=Math.abs(x-a)+Math.abs(y-b);h[k]=kind=='z'?0:k in d.fix?d.fix[k]*(kind=='x'?2:1):rnd(kind=='e'?Math.hypot(x-a,y-b):kind=='x'?2*m:m)}return h}
+// key: f = A*, g = Dijkstra, h = Best First. On a tie the node that joined OPEN first is picked.
+function search(g,h,start,goal,key){
+  const G={[start]:0},P={[start]:null};let open=[start],closed=[];const steps=[],val=n=>rnd(key=='f'?G[n]+h[n]:key=='g'?G[n]:h[n]);
+  const snap=o=>steps.push({open:open.map((n,i)=>[n,val(n),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]),closed:[...closed],G:{...G},P:{...P},...o});
+  const path=n=>{const p=[];for(;n!=null;n=P[n])p.unshift(n);return p};
+  snap({msg:`Put ${start} on OPEN with g = 0 and h = ${h[start]}.`});
+  while(open.length){
+    let n=open[0];for(const x of open)if(val(x)<val(n))n=x;const v=val(n);open=open.filter(x=>x!=n);closed.push(n);
+    if(n==goal){const p=path(n);snap({cur:n,v,path:p,msg:`Pick ${n} with ${key} = ${v}. It is the goal. Path ${p.join(' → ')}, cost ${rnd(G[n])}.`});return {steps,path:p,cost:rnd(G[n])}}
+    const log=[];
+    const relax=(a,first)=>{for(const m in g[a]){const c=G[a]+g[a][m];
+      if(key=='h'){if(!(m in P)){P[m]=a;G[m]=c;open.push(m);log.push(`${m} is new (h ${h[m]})`)}continue}
+      if(c<(G[m]??Infinity)){const old=G[m];P[m]=a;G[m]=c;
+        if(closed.includes(m)){log.push(`Case 3: better path to ${m}, which is on CLOSED (g ${rnd(old)} → ${rnd(c)}), so pass the improvement on`);relax(m)}
+        else if(open.includes(m))log.push(`Case 2: better path to ${m} on OPEN (g ${rnd(old)} → ${rnd(c)})`);
+        else{open.push(m);log.push(`Case 1: ${m} is new (g ${rnd(c)})`)}}}};
+    relax(n);snap({cur:n,v,log,msg:`Pick ${n} with ${key} = ${v}. `+(log.length?log.join('. ')+'.':'No better path to any neighbour.')});
+  }
+  snap({msg:'OPEN is empty. There is no path to the goal.'});return {steps,path:null};
+}
+function audit(g,h,goal){const rev={};for(const a in g)rev[a]??={};for(const a in g)for(const b in g[a])rev[b][a]=g[a][b];
+  const D={[goal]:0},done=new Set;for(;;){let n=null;for(const k in D)if(!done.has(k)&&(n==null||D[k]<D[n]))n=k;if(n==null)break;done.add(n);for(const m in rev[n])if(D[n]+rev[n][m]<(D[m]??Infinity))D[m]=D[n]+rev[n][m]}
+  return Object.keys(D).filter(k=>h[k]>D[k]+.051).map(k=>[k,h[k],rnd(D[k])])}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const BIG=`A 80 60
+B 50 60
+C 40 60
+D 20 60
+E 70 50
+F 30 50
+G 0 50
+H 80 40
+I 60 40
+J 50 40
+K 40 40
+L 70 30
+M 30 30
+N 10 30
+O 80 20
+P 60 20
+Q 50 20
+R 20 20
+S 70 10
+T 40 10
+U 60 0
+V 20 0
+W 0 0
+A E 23
+A H 22
+B C 13
+B E 33
+B I 37
+B K 35
+C D 23
+C F 24
+D G 33
+E I 29
+F K 22
+F M 21
+F N 64
+G N 33
+H I 22
+H O 23
+I J 12
+I L 22
+I P 21
+J K 12
+K M 21
+K Q 33
+L O 23
+L P 21
+N R 21
+N W 43
+O P 22
+O S 21
+P Q 12
+R T 32
+R W 44
+S U 21
+T U 35
+T V 33
+U V 41
+V W 22`;
+const EX=[{n:'Lecture graph, slide 17',t:BIG,s:'I',g:'W'},
+{n:'Small graph with edge costs, slide 29',t:'S 60 50 0\nA 80 30 0\nB 60 30 0\nC 10 30 0\nD 70 15 0\nE 65 0 0\nG 30 5 0\nS A 6\nS B 3\nS C 8\nA B 2\nA D 4\nB D 4\nC G 8\nD G 6\nD E 3\nE G 4',s:'S',g:'G'},
+{n:'Case 3: a node on CLOSED improves',t:'S 60 20 7\nA 45 40 10\nB 40 15 2\nC 20 15 2\nG 0 20 0\nS > A 2\nS > B 5\nA > B 1\nB > C 3\nC > G 6',s:'S',g:'G'},
+{n:'Overestimating h, slide 56',t:'S 60 20 90\nP 25 40 60\nQ 25 0 50\nG 0 20 0\nS > P 100\nS > Q 100\nP > G 30\nQ > G 40',s:'S',g:'G'},
+{n:'Underestimating h, slide 57',t:'S 60 20 90\nP 25 40 20\nQ 25 0 15\nG 0 20 0\nS > P 100\nS > Q 100\nP > G 30\nQ > G 40',s:'S',g:'G'}];
+let st={ex:0,src:BIG,start:'I',goal:'W',i:0},d,h,run,timer=0;
+function load(){d=parse(st.src);if(!d.xy[st.start]||!d.xy[st.goal])throw Error('Start and goal must be nodes in the list');h=heur(d,st.goal,$('heur').value);run=search(d.g,h,st.start,st.goal,$('alg').value)}
+function draw(s){const v=Object.values(d.xy),X=v.map(p=>p[0]),Y=v.map(p=>p[1]),mx=Math.max(...X),my=Math.max(...Y),w=mx-Math.min(...X)||1,k=my-Math.min(...Y)||1,W=620,H=470,P=n=>[36+(mx-d.xy[n][0])*(W-72)/w,32+(my-d.xy[n][1])*(H-64)/k];
+  const O=new Set(s.open.map(x=>x[0])),K=new Set(s.closed),p=s.path||[],on=(a,b)=>p.some((n,i)=>n==a&&p[i+1]==b||n==b&&p[i+1]==a);let o=`<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C('mute')}"/></marker></defs>`,t='';
+  for(const a in d.g)for(const b in d.g[a]){const two=d.g[b][a]!=null;if(two&&a>b)continue;const [x,y]=P(a),[u,z]=P(b),L=Math.hypot(u-x,z-y)||1,q=24/L,par=s.P[a]==b||s.P[b]==a,sol=on(a,b);
+    o+=`<line x1="${x+(u-x)*q}" y1="${y+(z-y)*q}" x2="${u-(u-x)*q}" y2="${z-(z-y)*q}" stroke="${C(sol?'hot':par?'ink':'line')}" stroke-width="${sol?7:par?3:1.5}" ${two?'':'marker-end="url(#m)"'}/>`;
+    const cx=(x+u)/2,cy=(y+z)/2;t+=`<rect x="${cx-13}" y="${cy-9}" width="26" height="18" rx="4" fill="${C('panel')}"/><text x="${cx}" y="${cy}" fill="${C('mute')}">${d.g[a][b]}</text>`}
+  o+=t;for(const n in d.xy){const [x,y]=P(n),c=n==s.cur,z=!c&&K.has(n),G=n==st.goal;o+=`<circle cx="${x}" cy="${y}" r="23" fill="${C(c?'hot':z?'ink':'panel')}" stroke="${C(G?'good':c||O.has(n)?'hot':z?'ink':'line')}" stroke-width="${G||O.has(n)?4:2}"/><text x="${x}" y="${y-7}" style="font-size:15px" fill="${C(c?'onhot':z?'bg':'ink')}">${esc(n)}</text><text x="${x}" y="${y+9}" style="font-size:10.5px" fill="${C(c?'onhot':z?'bg':'mute')}">${n in s.G?rnd(s.G[n]):'∞'}+${h[n]}</text>`}
+  $('pic').setAttribute('viewBox',`0 0 ${W} ${H}`);$('pic').innerHTML=o}
+function show(){const s=run.steps[st.i],L=run.steps.length-1,a=$('alg').value;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;draw(s);
+  $('oh').textContent=`OPEN, sorted on ${a}`;$('open').innerHTML=s.open.map(x=>`<b>${esc(x[0])} ${x[1]}</b>`).join('')||'<span class="mute">empty</span>';$('closed').innerHTML=s.closed.map(x=>`<b>${esc(x)}</b>`).join('')||'<span class="mute">empty</span>';
+  $('trace').innerHTML=`<tr><th>Step</th><th>Picked</th><th>${a}</th><th>OPEN after</th></tr>`+run.steps.slice(0,st.i+1).map((q,j)=>`<tr class="${j==st.i?'now':''}"><td>${j}</td><td>${esc(q.cur??'–')}</td><td>${q.v??''}</td><td>${q.open.map(x=>esc(x[0])+' '+x[1]).join(', ')||'empty'}</td></tr>`).join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){$('cmp').innerHTML='<tr><th>Algorithm</th><th>Path</th><th>Cost</th><th>Nodes picked, goal included</th></tr>'+[['f','A*'],['g','Dijkstra'],['h','Best First']].map(([k,n])=>{const r=search(d.g,h,st.start,st.goal,k);return `<tr><td><b>${n}</b></td><td>${r.path?esc(r.path.join(' ')):'none'}</td><td>${r.cost??'–'}</td><td>${r.steps.at(-1).closed.length}</td></tr>`}).join('');
+  const b=audit(d.g,h,st.goal);$('adm').textContent=b.length?`This heuristic overestimates at ${b.slice(0,4).map(x=>`${x[0]} (h = ${x[1]}, true cost ${x[2]})`).join(', ')}${b.length>4?` and ${b.length-4} more`:''}. A* may miss the best path.`:'This heuristic never overestimates on this graph, so A* will find a best path.'}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();compare();$('ex').value=st.ex;$('src').value=st.src;$('start').value=st.start;$('goal').value=st.goal;show()}
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own graph</option>';
+$('alg').onchange=$('heur').onchange=redo;$('ex').onchange=e=>{const x=EX[e.target.value];Object.assign(st,{ex:+e.target.value,src:x.t,start:x.s,goal:x.g});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value,start:$('start').value.trim(),goal:$('goal').value.trim()});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1300);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+if(/^#ex\d$/.test(location.hash)){const x=EX[+location.hash[3]];if(x)Object.assign(st,{ex:+location.hash[3],src:x.t,start:x.s,goal:x.g})}redo();go(5);
+}
+</script></body></html>

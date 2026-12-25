@@ -1,0 +1,765 @@
+% AI: Search Methods for Problem Solving -- Week 6 notes
+% Compile with: pdflatex Week_06_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 6}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 6: Variations of A*\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All seven lectures have transcripts. Lecture 6.3 is a live demo with \textbf{no slides}, so its notes rest on the transcript alone.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+6.1 Weighted A* & Weighted A & M1--M19\\
+6.2 A*: space saving versions & A Space Saving Versions & M20--M34\\
+6.3 Demo: A*, IDA*, RBFS & Demo - A\_, IDA\_, RBFS & None\\
+6.4 The monotone condition & The Monotone Condition & M35--M41\\
+6.5 Sequence alignment in biology & Sequence Alignment in Biology & M42--M54\\
+6.6 Pruning CLOSED in A* & Pruning CLOSED in A & N1--N17\\
+6.7 Pruning OPEN in A* & Pruning OPEN in A & N18--N31\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{M12} is slide 12 of \textit{38-39-40.pptx} and \src{N12} is slide 12 of \textit{9.\ AI-SMPS-POD-AStar-Space-Saving-Versions.pptx}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{The map of the week.} A* is optimal but hungry for time and space. Each lecture gives something up to save something else:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Give up} & \textbf{To save} & \textbf{Methods}\\\midrule
+Optimality & time and space & weighted A*, beam search\\
+Time & space on OPEN and CLOSED & IDA*, RBFS\\
+Time & space on CLOSED & frontier search, SMGS\\
+Time & space on OPEN & beam stack search\\\bottomrule
+\end{tabular}\end{center}
+
+\section{Lecture 6.1: Weighted A*}
+\begin{idea}
+Weighted A* picks the lowest $f(n)=g(n)+w\times h(n)$. A larger $w$ pushes search harder towards the goal, so it inspects fewer nodes. Once $w>1$, the weighted estimate may exceed the true cost, and \textbf{the optimal path is no longer guaranteed}. \src{M2, M17, T 15:21}
+\end{idea}
+\textbf{Link to the previous lecture.} Week 5 showed that A* is optimal but explores more than Best First Search. Weighted A* fills the gap between them.
+
+\subsection{Pull and push}
+$g(n)$ \emph{pulls} the search back to the source: prefer nodes that were cheap to reach. $h(n)$ \emph{pushes} it towards the goal. The weight $w$ sets the balance. \src{M2, T 01:28}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+$w$ & \textbf{Behaves like} & \textbf{Because}\\\midrule
+0 & Branch and Bound & only $g$ counts\\
+1 & A* & both count equally\\
+$>1$ & Weighted A* (wA*) & $h$ counts more\\
+$\to\infty$ & Best First Search & $g$ becomes negligible\\\bottomrule
+\end{tabular}\end{center}
+
+\subsection{Why the weight speeds things up}
+Slide M3 has two paths of equal cost, 108. The upper path reaches the goal's side sooner, though its first edge is longer.
+\begin{center}
+\begin{tikzpicture}[x=1.35cm,y=0.9cm,w/.style={fill=white,inner sep=1pt,font=\scriptsize}]
+\node[nd] (S) at (0,0){S};\node[nd,draw=goalc,very thick] (G) at (7,0){G};
+\foreach \i/\h in {2/60,3/50,4/40,5/30,6/20} \node[nd,font=\scriptsize] (a\i) at (\i,1){\h};
+\foreach \i/\h in {1/70,2/60,3/50,4/40,5/30} \node[nd,font=\scriptsize] (b\i) at (\i,-1){\h};
+\draw (S)--(a2) node[w,midway]{36};\draw (a2)--(a3) node[w,midway]{12};\draw (a3)--(a4) node[w,midway]{12};\draw (a4)--(a5) node[w,midway]{12};\draw (a5)--(a6) node[w,midway]{12};\draw (a6)--(G) node[w,midway]{24};
+\draw (S)--(b1) node[w,midway]{24};\draw (b1)--(b2) node[w,midway]{12};\draw (b2)--(b3) node[w,midway]{12};\draw (b3)--(b4) node[w,midway]{12};\draw (b4)--(b5) node[w,midway]{12};\draw (b5)--(G) node[w,midway]{36};
+\end{tikzpicture}\end{center}
+Circles show $h$.
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+& \textbf{Upper path, node by node} & \textbf{Lower path, node by node}\\\midrule
+$w=1$: $g+h$ & 96, 98, 100, 102, 104 & 94, 96, 98, 100, 102\\
+$w=2$: $g+2h$ & 156, 148, 140, 132, 124 & 164, \dots{} (never expanded)\\\bottomrule
+\end{tabular}\end{center}
+With $w=1$, the $f$ values rise slowly and stay close together, so A* explores both paths side by side. With $w=2$, each step forward adds 12 to $g$ but takes 20 off $2h$. So $f$ \emph{falls}, and the search runs straight to the goal. \src{M3, T 02:53}
+
+\subsection{Trace on the Week 5 map, with \texorpdfstring{$w=2$}{w = 2}}
+The map is the one in the Week 5 notes: start I, goal W, Manhattan distance.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f=g+2h$\\\midrule
+0 & -- & start & I 200\\
+1 & I (200) & new: B 37, E 29, H 22, J 12, L 22, P 21 & P 181, J 192, L 222, B 257, H 262, E 269\\
+2 & P (181) & new: O 43, Q 33 & Q 173, J 192, L 222, O 243, B 257, H 262, E 269\\
+3 & Q (173) & new: K 66 & J 192, L 222, K 226, O 243, B 257, H 262, E 269\\
+4 & J (192) & better: K 66$\to$24 & K 184, L 222, O 243, B 257, H 262, E 269\\
+5 & K (184) & new: F 46, M 45 & M 165, F 206, L 222, O 243, B 257, H 262, E 269\\
+6 & M (165) & none & F 206, L 222, O 243, B 257, H 262, E 269\\
+7 & F (206) & new: C 70, N 110 & N 190, L 222, O 243, B 257, H 262, E 269, C 270\\
+8 & N (190) & new: G 143, R 131, W 153 & W 153, R 211, L 222, O 243, G 243, B 257, H 262, E 269, C 270\\
+9 & W (153) & \textbf{goal} & path I, J, K, F, N, W, cost \textbf{153}\\
+\bottomrule\end{tabularx}\end{center}
+\src{M5--M13, T 11:18} The path is $I,J,K,F,N,W$, costing $12+12+22+64+43=\mathbf{153}$. The optimal cost is 148.
+
+\textbf{What to notice}
+\begin{itemize}
+\item \textbf{Step 4.} K's cost improves from $f=226$ to 184 when J offers a cheaper way in. Best First Search never revises a parent, so it stays with the dear route through Q and ends with 195. \src{M7--M8}
+\item \textbf{M is a dead end} that every algorithm visits, because it looks close to the goal. \src{M9}
+\item From N, $f$ drops from 190 to 153 at the goal. In A* with this heuristic, $f$ never falls along a path. Lecture 6.4 explains why.
+\end{itemize}
+
+\subsection{Comparing the four weights}
+\begin{center}\small
+\begin{tabular}{@{}clcccc@{}}\toprule
+& & \multicolumn{2}{c}{\textbf{Slide M17}} & \textbf{Counting the goal} & \\\cmidrule{3-4}
+$w$ & \textbf{Algorithm} & Generated & Inspected & \textbf{in every row} \added & \textbf{Path cost}\\\midrule
+0 & Branch and Bound & 23 & 23 & 23 and 23 & \textbf{148}\\
+1 & A* & 19 & 14 & \textbf{20 and 15} & \textbf{148}\\
+2 & Weighted A* & 17 & 9 & 17 and 9 & 153\\
+$\infty$ & Best First Search & 17 & 8 & 17 and 8 & 195\\\bottomrule
+\end{tabular}\end{center}
+\added{} I also tried other weights. $w=1.25$ already gives the 153 path with 10 inspections, and every weight from 1.5 to 4 gives 153 with 9. Making $h$ heavier stops helping once it dominates.
+
+\subsection{How bad can the answer be? \texorpdfstring{\added}{[Added]}}
+If $h$ is admissible and $w\ge1$, weighted A* returns a path costing \textbf{at most $w\times f^*(S)$}. The proof copies Lemma 2 of Week 5. For the first node $n'$ of an optimal path on OPEN,
+\[g(n')+w\,h(n')\le g^*(n')+w\,h^*(n')\le w\,[g^*(n')+h^*(n')]=w\,f^*(S).\]
+The goal picked has a value no higher than that. Here the bound is $2\times148=296$, and the actual result, 153, is much better.
+
+\begin{warn}{Where the slides and transcript slip}
+\begin{itemize}
+\item \textbf{M17 counts in two ways.} The A* row leaves out the goal; the other rows include it. Use the ``counting the goal'' column to compare them fairly.
+\item \textbf{T 24:21:} the lecturer says K had already gone to CLOSED when its value fell from 226 to 184. In the run it was still on \emph{OPEN} (slides M7 and M8), so this is Case 2, not Case 3.
+\item \textbf{T 15:21} gives Best First Search's cost as 193. The slides and the sum of the edges give \textbf{195}.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 6.2: Space saving versions of A*}
+\begin{idea}
+\textbf{IDA*} replaces A*'s queue with repeated depth first searches, each allowed to go a little further in $f$. \textbf{RBFS} behaves like hill climbing that can change its mind: it drops a path when another looks better, but remembers how good the dropped one was. Both are optimal and use linear space. The price is repeated work. \src{M26--M32}
+\end{idea}
+\textbf{Link to the previous lecture.} Weighted A* saved space by giving up optimality. Now we keep optimality and give up time. \src{M22, T 00:15}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+IDA* & DFID with a cost limit, not a depth limit & A series of depth first searches with increasing bounds on $f$ \src{M26}\\
+Cutoff (bound) & How much you may spend this round & Nodes with $f$ above it are not expanded \src{M28}\\
+RBFS & Follow the best, but remember the runner-up & Linear-space best first search with roll-back \src{M31}\\
+Backed-up value & ``The best I found down there'' & The lowest $f$ among a node's children, stored on the parent \src{M32}\\
+Thrashing & Going back and forth & Repeatedly rolling back between similar paths \src{T 13:24}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{13\baselineskip}
+\subsection{Iterative deepening A* (IDA*)}
+\begin{algorithmic}[1]
+\Function{IterativeDeepeningA*}{start}
+\State depthBound $\gets f(S)$
+\While{TRUE}
+ \State \Call{DepthBoundedDFS}{start, depthBound}
+ \State depthBound $\gets f(N)$ of the cheapest unexpanded node on OPEN
+\EndWhile
+\EndFunction
+\end{algorithmic}
+\src{M27} Here the ``depth bound'' is a limit on $f$. The inner search stops with a solution when it picks the goal. Richard Korf published it in 1985.
+
+\textbf{Why start at $f(S)$?} $f(S)=h(S)$, and $h$ never overestimates. So no solution can cost less than this. \src{M26, T 06:15}
+
+\textbf{Why the first path found is optimal.} Each bound is the smallest $f$ value that was cut off. If a cheaper solution existed, its nodes would all have had $f$ within an earlier bound, and it would have been found then. \src{M27} As with DFID, do not prune with CLOSED, or the guarantee is lost. \src{M29}
+
+\textbf{Trace} \added. The graph is from Week 5, practice question 5. Edges: SA 4, SB 2, AB 1, AC 5, BC 8, BD 10, CD 2, CG 8, DG 3. Heuristic: S 11, A 8, B 9, C 4, D 2, G 0. Paths never revisit a node.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}cclY@{}}\toprule
+\textbf{Cycle} & \textbf{Bound} & \textbf{Inspected, in order} & \textbf{Result}\\\midrule
+1 & 11 & S, B, A & Lowest $f$ cut off: 12\\
+2 & 12 & S, A, B, A, C, D & Lowest $f$ cut off: 13\\
+3 & 13 & S, A, C, D, B, A, C, D, G & Goal by $S,B,A,C,D,G$, cost \textbf{13}\\\bottomrule
+\end{tabularx}\end{center}
+That is 18 inspections, against 6 for A*. In cycle 3, A, C and D are each inspected twice, once for each route to them.
+
+\subsection{Two problems with IDA*, and a compromise}
+\begin{enumerate}
+\item \textbf{Many paths to the same node.} Even if the space grows quadratically, like a city map, the number of \emph{paths} grows exponentially. Without CLOSED, all of them get explored. \src{M29}
+\item \textbf{Too many cycles.} If every node has a different $f$, each cycle adds little. \src{M29}
+\end{enumerate}
+\textbf{The compromise:} raise the bound by at least a fixed amount $\delta$. There are fewer cycles, but depth first search may now meet a dearer solution first. The extra cost is at most $\delta$. \src{M30, T 10:27}
+
+\added{} On the Week 5 map, by code (the goal is counted):
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}\toprule
+\textbf{Algorithm} & \textbf{Cycles} & \textbf{Inspections} & \textbf{Path cost}\\\midrule
+A* & -- & 15 & \textbf{148}\\
+IDA*, next $f$ value & 18 & 215 & \textbf{148}\\
+IDA*, $\delta=5$ & 7 & 83 & 150\\
+IDA*, $\delta=20$ & 4 & 37 & 150\\\bottomrule
+\end{tabular}\end{center}
+IDA* does over 14 times the inspections of A*, but at any moment it stores only the current path and its siblings.
+
+\subsection{Recursive best first search (RBFS)}
+IDA* has no sense of direction inside a cycle. RBFS, also by Korf (1991), always follows the best-looking node. \src{M31}
+\begin{itemize}
+\item It moves to the best child, even if that child's $f$ is higher than the parent's. $f$ values are expected to rise.
+\item It remembers the \textbf{second-best} alternative anywhere along the path.
+\item When every child is worse than that alternative, it \textbf{rolls back}. It deletes the nodes it leaves, and each parent takes the lowest value of its children.
+\end{itemize}
+In code form \added:
+\needspace{14\baselineskip}
+\begin{algorithmic}[1]
+\Function{RBFS}{$N$, limit}
+\If{$N$ is a goal} \Return success \EndIf
+\State generate the children of $N$; \quad $F(c)\gets f(c)$, or $F(N)$ if that is a higher, backed-up value
+\If{$N$ has no children} \Return $\infty$ \EndIf
+\While{TRUE}
+ \State best $\gets$ child with lowest $F$; \quad alternative $\gets$ the second lowest $F$
+ \If{$F$(best) $>$ limit} \Return $F$(best) \Comment{roll back, passing the value up}
+ \EndIf
+ \State $F$(best) $\gets$ \Call{RBFS}{best, $\min($limit, alternative$)$}
+\EndWhile
+\EndFunction
+\end{algorithmic}
+
+\textbf{The slide's example} \src{M32, T 13:24}. Search went down 50, 55, 56, 56, 57, 58. The best alternative is 59.
+\begin{center}\small
+\begin{tabular}{@{}llc@{}}\toprule
+\textbf{Node (from the bottom up)} & \textbf{Its children} & \textbf{Backed-up value}\\\midrule
+58 & 63, 61, 62 & 61\\
+57 & 64, 60, 61 (was 58) & 60\\
+56 & 60 (was 57), 67, 60 & 60\\
+56 & 60, 60 (was 56), 62 & 60\\
+55 & 61, 61, 60 (was 56) & 60\\\bottomrule
+\end{tabular}\end{center}
+The children 63, 61 and 62 are all worse than 59, so RBFS rolls back. The node that was 55 now shows 60. Next, RBFS expands 59.
+
+\subsection{The lecture's RBFS exercise, solved}
+\src{M33, T 18:16} So far 500, 550, 570 and 590 have been expanded. ``Draw the graph after 2 more expansions, and mark the next node.'' My solution, checked by code \added:
+\begin{enumerate}
+\item \textbf{Expand 620}, the best child of 590. The best alternative is 630, and $620\le630$. Its children are 700, 710 and 720, all above 630. Roll back:
+\begin{center}\small
+$620\to700$;\quad $590\to\min(700,650,660)=650$;\quad $570\to\min(650,680,650)=650$;\quad $550\to\min(690,650,700)=650$.
+\end{center}
+\item \textbf{Expand 630}, now the best child of the root (640, 650, 630). Its children are 690, 700 and 660. The best alternative is 640, and all three are above it. Roll back: $630\to660$.
+\item \textbf{The next node picked is 640.}
+\end{enumerate}
+\begin{center}
+\begin{tikzpicture}[x=1.7cm,y=1cm,q/.style={nd,minimum size=0.85cm,font=\small}]
+\node[q] (r) at (0,0){500};\node[q,draw=goalc,very thick,fill=goalc!12] (a) at (-1.6,-1.2){640};\node[q,fill=ink!15] (b) at (0,-1.2){650};\node[q,fill=ink!15] (c) at (1.6,-1.2){660};
+\draw (r)--(a)(r)--(b)(r)--(c);
+\node[font=\footnotesize,align=center] at (-1.6,-2.05){next to be picked};\node[font=\footnotesize,align=center] at (0,-2.05){was 550};\node[font=\footnotesize,align=center] at (1.6,-2.05){was 630};
+\end{tikzpicture}\end{center}
+
+\textbf{Its weakness.} When two parts of the space look alike, RBFS keeps switching between them, regenerating what it deleted. This \emph{thrashing} is what led to the methods of Lectures 6.6 and 6.7. \src{T 13:24}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Raising IDA*'s bound by 1, as in DFID. Raise it to the lowest $f$ that was cut off.
+\item In RBFS, comparing only siblings. The alternative may be much higher up the tree.
+\item Rolling back when a child is worse than its \emph{parent}. Roll back only when it is worse than the \emph{alternative}.
+\end{itemize}
+
+\newpage
+\section{Lecture 6.3: Demo of A*, IDA* and RBFS}
+\begin{idea}
+The lecturer runs the algorithms on random graphs. A* and IDA* explore almost the same nodes, but IDA* visits them again and again. The demo also shows bugs, so \textbf{trust the theory where the two disagree}.
+\end{idea}
+\textbf{Link to the previous lecture.} The demo shows the algorithms of Lecture 6.2 running. There are no slides, so this section uses only the transcript.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Algorithm & \textbf{What the demo showed}\\\midrule
+Best First & Went almost straight to the goal. It first moved the wrong way when no direct route existed, and still arrived \src{T 01:00, 05:00}\\
+Hill climbing & Did not move at all on one graph; got stuck near the goal on another \src{T 06:20, 09:32}\\
+A* & Explored a little more, looking ``left and right'', and sometimes found a different path from Best First \src{T 01:00, 06:20}\\
+IDA* & Repeated searches from the start; the same nodes as A*, but much slower \src{T 02:49, 07:03}\\
+RBFS & Like hill climbing that can roll back; explored almost the same space as A* \src{T 07:51}\\\bottomrule
+\end{tabularx}\end{center}
+\begin{warn}{The demo software has faults}
+RBFS failed on the first graph \src{T 04:03}. On the last graph, IDA* found a \emph{different} path from A* \src{T 11:06}. The lecturer says the student-written code may contain an error. In theory both are optimal, so their paths must have the \textbf{same cost}. \added{} Two different paths of equal cost would also be possible, and the transcript does not give the costs.
+\end{warn}
+\textbf{Try it yourself.} The Week 6 app, \texttt{weighted\_astar\_ida\_stepper.html}, lets you slide $w$ from 0 to infinity and step through IDA*'s cycles on the Week 5 map.
+
+\newpage
+\section{Lecture 6.4: The monotone condition}
+\begin{idea}
+A heuristic is \textbf{monotone} (or \textbf{consistent}) if it never overestimates the cost of a single edge: $h(m)-h(n)\le k(m,n)$. Then $f$ never falls along a path, and when A* picks \emph{any} node, it already has the best path to it. Case 3 of A* is never needed. \src{M35--M41}
+\end{idea}
+\textbf{Link to the previous lectures.} In Week 5, A* could pick a node before knowing its best path. This condition rules that out, and it makes the memory savings of Lecture 6.6 possible.
+
+\subsection{The condition}
+For every edge from $m$ to its successor $n$ \src{M35}:
+\[h(m)-h(n)\le k(m,n)\]
+\textbf{In words:} one step cannot reduce the estimate by more than the step costs.
+
+\textbf{Examples from the Week 5 map} \src{M36, T 03:38}
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}\toprule
+\textbf{Edge} & $h(m)-h(n)$ & $k(m,n)$ & \textbf{Holds?}\\\midrule
+H to O & $120-100=20$ & 23 & yes\\
+E to B & $120-110=10$ & 33 & yes\\
+L to P & $100-80=20$ & 21 & yes\\
+S to U & $80-60=20$ & 21 & yes\\
+U to S & $60-80=-20$ & 21 & yes\\\bottomrule
+\end{tabular}\end{center}
+Every road on that map costs at least the Manhattan distance between its ends, so the condition holds everywhere. \added{} I checked all 36 roads in both directions.
+
+\subsection{Consequence 1: \texorpdfstring{$f$}{f} values never decrease along a path}
+\begin{align*}
+h(m)&\le k(m,n)+h(n)&&\text{the condition, rearranged}\\
+g(m)+h(m)&\le g(m)+k(m,n)+h(n)&&\text{add $g(m)$ to both sides}\\
+g(m)+h(m)&\le g(n)+h(n)&&\text{since $g(n)=g(m)+k(m,n)$}\\
+f(m)&\le f(n)\tag*{$\blacksquare$}
+\end{align*}
+\src{M37}
+
+\subsection{Consequence 2 (L7): when A* picks \texorpdfstring{$n$}{n}, \texorpdfstring{$g(n)=g^*(n)$}{g(n) = g*(n)}}
+\src{M38--M40, T 07:47--11:32}
+\begin{enumerate}
+\item \textbf{Set up.} A* is about to pick $n$ with cost $g(n)$. Take an optimal path from $S$ to $n$. Let $n_L$ be the last node on it that has been expanded, with every node before it expanded too. Its successor $n_{L+1}$ must then be on OPEN. (It may be $n$ itself.)
+\item \textbf{$f$ does not decrease along the optimal path.} Applying Consequence 1 from $n_{L+1}$ on to $n$,
+\[h(n_{L+1})+g^*(n_{L+1})\le h(n)+g^*(n).\tag{1}\]
+\item \textbf{A* chose $n$, not $n_{L+1}$.} So $f(n)\le f(n_{L+1})$. Since $n_{L+1}$ was reached along the optimal path, its $g$ is optimal, and
+\[h(n)+g(n)\le h(n_{L+1})+g^*(n_{L+1}).\tag{2}\]
+\item \textbf{Combine (2) and (1):} $h(n)+g(n)\le h(n)+g^*(n)$, so $g(n)\le g^*(n)$.
+\item \textbf{Nothing beats optimal,} so $g(n)\ge g^*(n)$. Hence $g(n)=g^*(n)$. \hfill$\blacksquare$
+\end{enumerate}
+
+\subsection{What this buys us}
+\begin{itemize}
+\item \textbf{No Case 3.} A node on CLOSED can never be improved, so \fn{Propagate-Improvement} is not needed. A* now treats nodes as Dijkstra's algorithm does. \src{M41}
+\item \textbf{CLOSED matters less.} We never go back to improve it, so perhaps we need not store it all. That is Lecture 6.6.
+\end{itemize}
+
+\subsection{Monotone and admissible are different \texorpdfstring{\added}{[Added]}}
+\textbf{Monotone implies admissible} (when $h(G)=0$). Add the condition along an optimal path $n=x_0,x_1,\dots,x_r=G$. The left side telescopes:
+\[h(n)-h(G)\le\sum_i k(x_i,x_{i+1})=h^*(n),\qquad\text{so } h(n)\le h^*(n).\]
+\textbf{The reverse fails.} In the Case 3 example of the Week 5 notes, $h(A)=10$, $h(B)=2$ and $k(A,B)=1$. Every $h$ is admissible, but $10-2=8>1$. That is why A* needed Case 3 there.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Checking an edge in only one direction. If the road can be used both ways, check both.
+\item Saying ``$h$ decreases along a path''. It is $f$ that behaves regularly: it never decreases.
+\item Thinking that A* \emph{needs} a monotone heuristic to be optimal. Admissible is enough, provided Case 3 is kept.
+\end{itemize}
+\begin{warn}{Small slips}
+\begin{itemize}
+\item \textbf{M36} writes $h(E)-h(B)=10\le33=k(E,\text{P})$. The edge is $k(E,\text{\textbf{B}})$.
+\item \textbf{T 05:45} says ``the $f$ values were decreasing''. The point of the slide, and the rest of the sentence, is that they are \textbf{increasing}.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 6.5: Sequence alignment in biology}
+\begin{idea}
+Aligning two DNA strings can be posed as finding the cheapest path through a grid. For this problem \textbf{OPEN grows only linearly, but CLOSED grows quadratically}. With strings of hundreds of thousands of letters, CLOSED is what fills the memory. This is the reason for pruning it. \src{M49--M53}
+\end{idea}
+\textbf{Link to the previous lecture.} The monotone condition says CLOSED never needs repair. This lecture gives a real problem where shrinking CLOSED matters.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+DNA sequence & A long word in four letters & A string over A, C, G, T \src{M43}\\
+Alignment & Writing two strings side by side & Listing both with gaps allowed, so that letters pair up \src{M45}\\
+Mismatch & Two different letters paired & Aligning $X$ with a different letter $Y$, at a penalty \src{M45}\\
+Indel & A gap & Insertion or deletion, at a penalty \src{M45}\\
+Similarity function & A score where higher is better & The inverse of a distance; it turns the task into maximisation \src{M47}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{The best alignment depends on the penalties}
+\src{M46, T 05:42}
+\begin{center}\small
+\begin{tabular}{@{}cclc@{}}\toprule
+\textbf{Indel} & \textbf{Mismatch} & \textbf{Best alignment} & \textbf{Penalty}\\\midrule
+3 & 7 & \texttt{CG\_} over \texttt{C\_A} & $3+3=6$ (a mismatch would cost 7)\\
+3 & 5 & \texttt{CG} over \texttt{CA} & 5 (two gaps would cost 6)\\
+3 & 2 & \texttt{AGGGCT} over \texttt{A\_GGCA} & $3+2=5$\\\bottomrule
+\end{tabular}\end{center}
+\added{} \textbf{Rule of thumb:} two gaps can replace one mismatch, so gaps win when $2\times\text{indel}<\text{mismatch}$.
+
+\textbf{Similarity scores} \src{M48}. With the slide's table (A--A 10, G--G 7, C--C 9, T--T 8, C--T 0, A--G $-1$, A--C $-3$, A--T $-4$, G--C $-5$, G--T $-3$) and an indel of $-5$, the alignment \texttt{AGACTAGTTAC} over \texttt{CGA{-}{-}{-}GACGT} scores
+\[-3+7+10-15+7-4+0-1+0=\mathbf{1}.\]
+
+\subsection{Alignment as graph search}
+Put one string along the top and the other down the side. From each grid point there are three moves \src{M49--M50}:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Move} & \textbf{Meaning} & \textbf{Cost}\\\midrule
+Diagonal & Align the next letter of each & 0 for a match, else the mismatch penalty\\
+Right & Gap in the side string & indel\\
+Down & Gap in the top string & indel\\\bottomrule
+\end{tabular}\end{center}
+Every path from the top left to the bottom right is an alignment. The cheapest path is the best alignment.
+
+\textbf{Worked example} \added. Align \texttt{GCAT} (top) with \texttt{GAT} (side), indel 2 and mismatch 3. Each cell is the cheapest cost to reach it.
+\begin{center}\small
+\begin{tabular}{@{}c|ccccc@{}}
+& -- & G & C & A & T\\\hline
+-- & \textbf{0} & 2 & 4 & 6 & 8\\
+G & 2 & \textbf{0} & \textbf{2} & 4 & 6\\
+A & 4 & 2 & 3 & \textbf{2} & 4\\
+T & 6 & 4 & 5 & 4 & \textbf{2}\\
+\end{tabular}\qquad\begin{tabular}{@{}l@{}}\texttt{GCAT}\\\texttt{G-AT}\\[4pt]cost 2: one gap\end{tabular}\end{center}
+Each cell is the smallest of: the cell above $+2$, the cell to the left $+2$, and the diagonal cell $+0$ or $+3$. This is the dynamic programming method of \textbf{Needleman and Wunsch} (1970). It fills in the whole grid, so it is closer to Branch and Bound. A* can skip parts of the grid. \src{M44, M51, T 02:47}
+
+\textbf{The slide's example} \src{M51}: \texttt{GCATGCA} with \texttt{GATTACA}. \added{} The straight diagonal has 3 mismatches. Each of the other three alignments shown has 2 gaps and 1 mismatch. So the diagonal wins when a mismatch costs less than a gap, they tie when the costs are equal, and the gapped ones win when a mismatch costs more.
+
+\subsection{How big is the search?}
+For strings of lengths $N$ and $M$ \src{M52, T 18:47}:
+\begin{center}\small\renewcommand{\arraystretch}{1.6}
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Quantity} & \textbf{Formula} & $N=M=7$ \added\\\midrule
+Grid points (states) & $(N+1)(M+1)$ & 64\\
+Paths, no diagonals & $\dfrac{(N+M)!}{N!\,M!}$ & 3,432\\[6pt]
+Paths, with diagonals & $\displaystyle\sum_{R=0}^{\min(M,N)}\dfrac{(M+N-R)!}{(M-R)!\,(N-R)!\,R!}$ & 48,639\\[8pt]\bottomrule
+\end{tabular}\end{center}
+\added{} \emph{Where the sum comes from.} With $R$ diagonal moves, there are $N-R$ right moves and $M-R$ down moves, so $M+N-R$ moves in all. The term counts the orders in which three kinds of move can be arranged.
+
+\textbf{OPEN and CLOSED} \src{M53, T 22:03}. The explored region is an area, and OPEN is its edge. Double the length and OPEN doubles, but CLOSED grows four times. The same holds for route finding in a city.
+
+\begin{warn}{Two slips}
+\begin{itemize}
+\item \textbf{N2:} the repeat of this picture spells the top string G, C, A, T, G, C, \textbf{U}. U belongs to RNA. The original, M53, ends in \textbf{A}.
+\item \textbf{T 18:47:} the transcript lets $R$ run up to ``M plus 1''. The slide is right: up to $\min(M,N)$, the length of the shorter string.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 6.6: Pruning CLOSED in A*}
+\begin{idea}
+With a monotone heuristic, CLOSED has only two jobs left: \textbf{stop the search leaking back}, and \textbf{let us rebuild the path}. Frontier search and SMGS do both jobs without keeping all of CLOSED. They store a few \textbf{relay nodes} and solve smaller problems again to fill in the path. \src{N5--N17}
+\end{idea}
+\textbf{Link to the previous lectures.} Lecture 6.4 made it safe to forget CLOSED nodes, and Lecture 6.5 showed why we would want to.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Leaking back & Wandering into old territory & Generating nodes that were already expanded \src{N5}\\
+Barred (tabu) list & ``Don't generate these'' & For each OPEN node, the neighbours already expanded \src{N7--N9}\\
+Relay node & A marker post on the route & A stored node through which the path passes \src{N11}\\
+Boundary & The outer ring of CLOSED & CLOSED nodes with at least one child on OPEN \src{N14}\\
+Kernel & The inside of CLOSED & CLOSED nodes whose neighbours are all on CLOSED \src{N14}\\
+Sparse / dense path & Marker posts only / every step & A path known only at relay nodes / in full \src{N17}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Frontier search (Korf and Zhang, 2000)}
+Keep only OPEN, and attach to each OPEN node a list of barred neighbours. When $A$ is expanded, all its active neighbours are barred from generating $A$. So the search moves only forward, and CLOSED can be deleted. \src{N6--N9, T 03:42}
+
+\textbf{Is the barred list expensive?} A student asked. It multiplies the size of OPEN by a constant, since a node has a limited number of neighbours. \src{T 09:45}
+
+\textbf{Rebuilding the path.} With CLOSED gone, the goal is found but the path is not known. So:
+\begin{enumerate}
+\item Around half way, where $g(n)\approx h(n)$, mark nodes as \textbf{relay} nodes. Their descendants on OPEN keep a pointer to them.
+\item When the goal is picked, it points to its relay node.
+\item Solve two smaller problems in the same way: start to relay, and relay to goal.
+\end{enumerate}
+This is \textbf{Divide and Conquer Frontier Search} (DCFS). \src{N10--N12}
+
+\textbf{Its cost} \src{N12}. If finding a goal at depth $d$ takes $T(d)$, then
+\[T(DCFS)=T(d)+2\,T(d/2)+4\,T(d/4)+\cdots\]
+\begin{warn}{The slide's conclusion, \texorpdfstring{$T(d)\times d$}{T(d) x d}, is very generous}
+The slide says that if $T$ is exponential, the total is $T(d)\times d$. \added{} That is a safe upper limit, but the true total is far smaller. For $T(d)=2^d$ and $d=16$, the sum is only \textbf{1.01 times} $T(d)$, because $2^{d/2}$ is tiny beside $2^d$. The repeated work is significant only when $T$ grows slowly: for $T(d)=d$, each level costs $d$, giving about $d\log_2 d$. In an exam, quote the slide's formula, and add this remark if there is room.
+\end{warn}
+
+\subsection{Smart Memory Graph Search (Zhou and Hansen, 2003)}
+Why do extra work if memory is enough? \textbf{SMGS} runs ordinary A* and watches how much memory is left. \src{N13, T 13:52}
+\begin{center}
+\begin{tikzpicture}[x=0.72cm,y=0.72cm]
+\foreach \i in {0,...,8}\foreach \j in {0,...,5}{
+ \pgfmathtruncatemacro\s{\i+\j}
+ \ifnum\s<4 \node[circle,draw=black!45,fill=black!22,minimum size=0.42cm,inner sep=0] at (\i,\j){};\fi
+ \ifnum\s=4 \node[circle,draw=warnc,very thick,fill=warnc!25,minimum size=0.42cm,inner sep=0] at (\i,\j){};\fi
+ \ifnum\s=5 \node[circle,draw=goalc,very thick,fill=white,minimum size=0.42cm,inner sep=0] at (\i,\j){};\fi
+ \ifnum\s>5 \node[circle,draw=black!15,minimum size=0.42cm,inner sep=0] at (\i,\j){};\fi}
+\node[font=\small] at (0,-0.75){Start};
+\node[font=\small,anchor=west] at (9,4){grey: kernel (may be deleted)};\node[font=\small,anchor=west,warnc] at (9,3){orange: boundary (becomes relay)};\node[font=\small,anchor=west,goalc] at (9,2){green outline: OPEN};
+\end{tikzpicture}\end{center}
+\added{} The picture is my own example, on a grid with four neighbours per node.
+\begin{enumerate}
+\item CLOSED is always split into \textbf{kernel} and \textbf{boundary}. The boundary alone is enough to stop leaking back, because every way in from OPEN passes through it. \src{N14--N15}
+\item \textbf{Only when memory runs low}, delete the kernel and turn the boundary into a relay layer. Then carry on. \src{N15--N16}
+\item This may happen many times, or never.
+\item At the end, the last stretch, from the last relay layer to the goal, is still a \textbf{dense} path. The earlier part is \textbf{sparse}: start, relay 1, relay 2, and so on.
+\item Each sparse stretch is filled in by one recursive call. Two relay layers mean two calls. \src{N17, T 18:30}
+\end{enumerate}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{DCFS} & \textbf{SMGS}\\\midrule
+Stops leaking back with & barred lists on OPEN nodes & a layer of boundary nodes\\
+Creates relay layers & always, near half way & only when memory runs low\\
+Recursive calls & always & only if a relay layer was made\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Using frontier search with a heuristic that is not monotone. A deleted node might still have needed Case 3.
+\item Mixing up kernel and boundary. The \emph{kernel} is deleted and the \emph{boundary} is kept.
+\item Thinking relay nodes form the whole path. They only mark points on it.
+\end{itemize}
+
+\newpage
+\section{Lecture 6.7: Pruning OPEN in A*}
+\begin{idea}
+In most problems OPEN is what grows fastest. A quick, imperfect solution gives an \textbf{upper bound $U$}, and nodes with $f>U$ can be ignored. Beam search keeps a few nodes per level but may miss the best path. \textbf{Beam stack search} adds backtracking, which makes it optimal again. \src{N19--N30}
+\end{idea}
+\textbf{Link to the previous lecture.} CLOSED can now be pruned. This lecture prunes OPEN, then combines both.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Upper bound $U$ & ``I already have a route this cheap'' & Cost of any known path; the best path costs at most $U$ \src{N21}\\
+BFHS & Breadth first, inside a fence & Breadth first search that ignores nodes with $f$ beyond $U$ \src{N22}\\
+Beam stack & Notes on where to resume & For each level, a pair $[f_{\min},f_{\max})$ describing the current beam \src{N25--N26}\\
+DCBSS & Beam stack search on a shoestring & Divide and Conquer Beam Stack Search, storing three layers \src{N29}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Beam search with \texorpdfstring{$f$}{f} values}
+Week 3's beam search optimised $h$ and stopped when nothing improved. That cannot work with $f$, which rises with depth. So \src{N19}:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+& \textbf{Week 3} & \textbf{Here}\\\midrule
+Chooses by & $h$ & $f$\\
+Keeps the best $w$ successors & only if better & always\\
+Stops when & no successor is better & the goal is reached\\\bottomrule
+\end{tabular}\end{center}
+It stores $w$ nodes on each of $d$ levels, $w\times d$ in all, which is \textbf{linear}. It is \textbf{not admissible}. \src{N20, N23}
+
+\subsection{The upper bound}
+\begin{enumerate}
+\item Find any path, for example by beam search. Call its cost $U$.
+\item The optimal path costs at most $U$.
+\item With an admissible $h$, a node with $f(n)>U$ cannot lead to anything better. Ignore it.
+\end{enumerate}
+A* gains nothing from this, since it only ever picks nodes with $f\le f^*(S)\le U$. \emph{Other} algorithms do. \src{N21, T 04:01}
+
+\subsection{Breadth First Heuristic Search (Zhou and Hansen, 2004)}
+The name sounds like a contradiction. It is a blind, level-by-level search, but it stays inside the fence $f\le U$. It finds an optimal path, and experiments show that its OPEN is \emph{smaller} than A*'s. \src{N22, T 07:57}
+
+\textbf{Divide and conquer versions.} BFHS works in layers, so it can keep just OPEN, a boundary layer and a relay layer or two, and rebuild the path recursively. Doing the same with beam search gives \textbf{three layers of constant width}, so constant space. It is still not admissible. \src{N24, T 12:16}
+
+\subsection{Beam stack search (Zhou and Hansen, 2005)}
+\textbf{Beam search plus backtracking.} At each level, sort the nodes by $f$. The beam holds a window of them, recorded as a pair \src{N25--N26}:
+\[[f_{\min},\,f_{\max}):\quad f_{\min}=\text{lowest $f$ in the beam},\quad f_{\max}=\text{lowest $f$ \emph{not} in the beam}.\]
+To backtrack from a level, go up one level, generate the children again, and keep the next $w$, starting from the old $f_{\max}$. That becomes the new $f_{\min}$. The window slides from left to right until it meets $U$. \src{N27--N28}
+
+\textbf{Example with $w=2$} \added. Numbers are $f$ values.
+\begin{center}
+\begin{tikzpicture}[x=1.25cm,y=0.95cm,q/.style={nd,minimum size=0.72cm,align=center,font=\scriptsize}]
+\node[q] (S) at (4,0){S\\10};
+\node[q] (A) at (1.2,-1.2){A\\10};\node[q] (B) at (4,-1.2){B\\12};\node[q] (C) at (6.6,-1.2){C\\13};
+\node[q] (D) at (0.5,-2.4){D\\14};\node[q] (E) at (1.9,-2.4){E\\16};\node[q] (F) at (3.4,-2.4){F\\15};\node[q] (H) at (4.7,-2.4){H\\18};\node[q] (I) at (6.6,-2.4){I\\13};
+\node[q,draw=goalc,very thick] (G1) at (0.5,-3.6){G\\17};\node[q] (X) at (1.9,-3.6){X\\19};\node[q] (Y) at (3.4,-3.6){Y\\19};\node[q,draw=goalc,very thick] (G2) at (6.6,-3.6){G\\14};
+\draw (S)--(A)(S)--(B)(S)--(C)(A)--(D)(A)--(E)(B)--(F)(B)--(H)(C)--(I)(D)--(G1)(E)--(X)(F)--(Y)(I)--(G2);
+\end{tikzpicture}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Step} & \textbf{Beam and stack entry} & \textbf{What happens}\\\midrule
+1 & Level 1: A, B $[10,13)$ & C (13) is left out\\
+2 & Level 2: D, F $[14,16)$ & E (16) and H (18) are left out\\
+3 & Level 3: G (17) & First solution. Plain beam search stops here. Set $U=17$\\
+4 & Back to level 2: E $[16,17)$ & H (18) is beyond $U$. E leads only to X (19), also beyond $U$\\
+5 & Back to level 1: C $[13,17)$ & The window slides from the old $f_{\max}=13$\\
+6 & C to I (13) to G (14) & Better solution. $U=14$\\
+7 & Nothing left below 14 & Stop. The optimal cost is \textbf{14}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Divide and Conquer Beam Stack Search (DCBSS)}
+Now store only three layers of width $w$: relay, boundary and OPEN. But then the parents needed for backtracking have been deleted. \textbf{The answer:} generate the nodes again \emph{from the start}, using the beam stack to choose the right window at each level. \src{N29--N30, T 19:29}
+
+\textbf{Space:} the slides give $O(1)$, three layers of constant width, ``if you ignore the memory needed by the beam stack''. \added{} The stack holds two numbers per level, so counting it gives $O(d)$, with a very small constant.
+
+The course ends its study of A* here: from exponential space down to (almost) constant space, still optimal. \src{T 19:29}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Reading $f_{\max}$ as the largest $f$ \emph{in} the beam. It is the smallest $f$ \emph{outside} it.
+\item Calling beam search optimal because it uses $f$. It throws nodes away for good.
+\item Taking slide N19's ``will always find a path'' too literally. If all paths to the goal run through dropped nodes, plain beam search can fail even on a finite graph.
+\end{itemize}
+
+\newpage
+\section{Week 6: comparing the algorithms}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{2.1cm}Y>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.2cm}Y@{}}\toprule
+Algorithm & \textbf{Idea} & \textbf{Space} & \textbf{Optimal?} & \textbf{Use it when}\\\midrule
+A* & lowest $g+h$ & often exponential & Yes & memory is enough\\
+Weighted A* & lowest $g+wh$ & less as $w$ grows & No, if $w>1$ & a good answer soon is enough\\
+IDA* & repeated DFS, rising $f$ bound & linear & Yes & memory is tight; few distinct $f$ values\\
+RBFS & best first with roll-back & linear & Yes & memory is tight; $h$ gives good guidance\\
+DCFS & OPEN with barred lists; relay half way & OPEN and one relay layer & Yes, $h$ monotone & CLOSED is the problem\\
+SMGS & A*, pruning CLOSED only when needed & adapts to memory & Yes, $h$ monotone & CLOSED may or may not fit\\
+Beam search & best $w$ per level & linear, $w\times d$ & No & a quick solution, or a value for $U$\\
+BFHS & breadth first with $f\le U$ & below A*'s, in experiments & Yes & OPEN is the problem and $U$ is known\\
+Beam stack search & beam search with backtracking & linear & Yes & OPEN is the problem\\
+DCBSS & the same, in three layers & constant, ignoring the stack & Yes & memory is extremely small\\\bottomrule
+\end{tabularx}\end{center}
+The last column is mostly \added. All ``Yes'' entries assume an admissible $h$.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+& \textbf{Admissible} & \textbf{Monotone}\\\midrule
+Condition & $h(n)\le h^*(n)$ & $h(m)-h(n)\le k(m,n)$\\
+Compares with & the whole path to the goal & one edge\\
+Guarantees & optimal path to the \emph{goal} & optimal path to \emph{every} node picked\\
+Case 3 needed? & maybe & never\\\bottomrule
+\end{tabular}\end{center}
+
+\newpage
+\section{Week 6: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Weighted A*}\quad $f=g+w\,h$. $w=0$ Branch and Bound, $w=1$ A*, $w\to\infty$ Best First. Larger $w$: less search, no guarantee once $w>1$.
+
+\textbf{IDA*.} DFS with a bound on $f$. Start at $h(S)$; next bound = lowest $f$ cut off. Optimal, linear space, repeats work. Raising by $\delta$: fewer cycles, extra cost at most $\delta$.
+
+\textbf{RBFS.} Follow the best child while it is no worse than the best \emph{alternative}. Otherwise roll back; each parent takes the minimum of its children. Weakness: thrashing.
+
+\textbf{Monotone condition}\quad $h(m)-h(n)\le k(m,n)$ for every edge.
+\begin{itemize}
+\item $f(m)\le f(n)$: $f$ never falls along a path.
+\item L7: when A* picks $n$, $g(n)=g^*(n)$. So no Case 3.
+\item Monotone implies admissible; the reverse is false.
+\end{itemize}
+\textbf{Sequence alignment.} Diagonal = align, right or down = gap. Grid $(N+1)(M+1)$. Paths without diagonals $\frac{(N+M)!}{N!\,M!}$; with them $\sum_R\frac{(M+N-R)!}{(M-R)!(N-R)!R!}$. OPEN linear, CLOSED quadratic.
+
+\textbf{Why keep CLOSED?} To avoid leaking back, and to rebuild the path.
+\begin{itemize}
+\item \textbf{Frontier search:} OPEN with barred lists; relay nodes where $g\approx h$; solve start--relay and relay--goal.
+\item \textbf{SMGS:} kernel (delete) and boundary (becomes relay), only when memory runs low.
+\end{itemize}
+\textbf{Pruning OPEN}
+\begin{itemize}
+\item Beam search: $w$ per level, $w\times d$ nodes, not admissible. Gives an upper bound $U$.
+\item BFHS: breadth first with $f\le U$.
+\item Beam stack: $[f_{\min},f_{\max})$ per level. $f_{\max}$ = lowest $f$ \emph{outside} the beam. Backtrack: old $f_{\max}$ becomes new $f_{\min}$.
+\item DCBSS: three layers; regenerate from the start using the stack.
+\end{itemize}
+\textbf{Names.} IDA* Korf 1985; RBFS Korf 1991; frontier search Korf and Zhang 2000; SMGS 2003, BFHS 2004 and beam stack search 2005, all Zhou and Hansen; alignment by dynamic programming Needleman and Wunsch 1970.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item raising IDA*'s bound by 1;
+\item rolling back RBFS against the parent instead of the alternative;
+\item deleting the boundary instead of the kernel.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} OPEN holds P ($g=40$, $h=28$), Q ($g=55$, $h=15$) and R ($g=30$, $h=50$). Which node is picked for $w=0$, $w=1$, $w=2$ and $w\to\infty$?
+\item \textbf{(Easy)} Check the monotone condition for each edge, in the direction given: (a) $h(M)=12$, $h(N)=7$, $k=4$; (b) $h(M)=7$, $h(N)=12$, $k=4$; (c) $h(M)=30$, $h(N)=20$, $k=10$.
+\item \textbf{(Easy)} Two strings have length 2 each. How many alignment paths are there (a) without diagonal moves; (b) with them? (c) How many grid points?
+\item \textbf{(Medium)} Run IDA* on these one-way edges: SA 3, SB 4, AG 9, BC 3, CG 4, with $h(S)=9$, $h(A)=7$, $h(B)=6$, $h(C)=4$, $h(G)=0$. List the bound and the nodes inspected in each cycle.
+\item \textbf{(Medium)} RBFS explores this tree of $f$ values: root R (20) with children A (22), B (25), C (30). A has D (24), E (28). D has F (27), H (29). B has I (26), J (31). I has K (28), L (33). Give the first six expansions, and the value of A, B and C each time search returns to R.
+\item \textbf{(Medium)} Align \texttt{ACGT} (top) with \texttt{AGT} (side), using indel 2 and mismatch 3. Fill in the table and give the best alignment.
+\item \textbf{(Exam)} (a) Define monotone and admissible. (b) Prove that a monotone heuristic with $h(G)=0$ is admissible. (c) Give a small example that is admissible but not monotone.
+\item \textbf{(Exam)} Prove that with a monotone heuristic, A* has found an optimal path to every node it picks. Why does this make it safe to delete CLOSED nodes?
+\item \textbf{(Exam)} (a) What are the two jobs of CLOSED? How do frontier search and SMGS do each of them? (b) SMGS has created three relay layers when it picks the goal. How many recursive calls are needed, and why?
+\item \textbf{(Exam)} True or false? Give a reason. (a) With an admissible $h$, weighted A* with $w=2$ never returns a path costing more than twice the optimum. (b) IDA* never inspects more nodes than A*. (c) Beam search that ranks nodes by $f$ is optimal if $h$ is admissible. (d) In beam stack search, $f_{\max}$ is the highest $f$ value in the beam.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and values by running code.
+
+\textbf{1.} $w=0$: \textbf{R} (30). $w=1$: \textbf{P} ($68$, against 70 and 80). $w=2$: \textbf{Q} ($55+30=85$, against 96 and 130). $w\to\infty$: \textbf{Q}, lowest $h$.
+
+\textbf{2.} (a) $12-7=5>4$: \textbf{fails}. (b) $7-12=-5\le4$: holds. (c) $30-20=10\le10$: holds. Edge (a), used in reverse, is edge (b). So a two-way road can fail in just one direction.
+
+\textbf{3.} (a) $\frac{4!}{2!\,2!}=\mathbf6$. (b) $R=0$: 6; $R=1$: $\frac{3!}{1!\,1!\,1!}=6$; $R=2$: 1. Total \textbf{13}. (c) $3\times3=\mathbf9$.
+
+\textbf{4.} $f(A)=10$, $f(B)=10$, $f(C)=11$, and G has $f=12$ through A and 11 through C.
+\begin{center}\small
+\begin{tabular}{@{}ccll@{}}\toprule
+\textbf{Cycle} & \textbf{Bound} & \textbf{Inspected} & \textbf{Result}\\\midrule
+1 & 9 & S & lowest cut off: 10\\
+2 & 10 & S, A, B & lowest cut off: 11\\
+3 & 11 & S, A, B, C, G & path $S,B,C,G$, cost \textbf{11}\\\bottomrule
+\end{tabular}\end{center}
+There are 9 inspections in total.
+
+\textbf{5.} The first six expansions are \textbf{R, A, D, B, I, A}.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}cYccc@{}}\toprule
+\textbf{Expanded} & \textbf{What happens} & A & B & C\\\midrule
+R & Best child A (22); alternative B (25) & 22 & 25 & 30\\
+A, D & D's children 27 and 29 exceed 25. Back up: $D\to27$, $A\to\min(27,28)=27$ & \textbf{27} & 25 & 30\\
+B, I & B (25) against 27. I (26) is expanded; its children 28 and 33 exceed 27. Back up: $I\to28$, $B\to\min(28,31)=28$ & 27 & \textbf{28} & 30\\
+A again & A (27) is best, with alternative 28. Its children must be generated a second time & & & \\\bottomrule
+\end{tabularx}\end{center}
+The second expansion of A shows the repeated work that RBFS pays for using little memory.
+
+\textbf{6.}
+\begin{center}\small
+\begin{tabular}{@{}c|ccccc@{}}
+& -- & A & C & G & T\\\hline
+-- & \textbf{0} & 2 & 4 & 6 & 8\\
+A & 2 & \textbf{0} & \textbf{2} & 4 & 6\\
+G & 4 & 2 & 3 & \textbf{2} & 4\\
+T & 6 & 4 & 5 & 4 & \textbf{2}\\
+\end{tabular}\qquad\begin{tabular}{@{}l@{}}\texttt{ACGT}\\\texttt{A-GT}\end{tabular}\end{center}
+The best cost is \textbf{2}: one gap and three matches.
+
+\textbf{7.} (a) Monotone: $h(m)-h(n)\le k(m,n)$ for every edge. Admissible: $h(n)\le h^*(n)$ for every node.
+
+(b) Let $n=x_0,x_1,\dots,x_r=G$ be an optimal path from $n$. For each edge, $h(x_i)-h(x_{i+1})\le k(x_i,x_{i+1})$. Add these up. On the left everything cancels except $h(x_0)-h(x_r)=h(n)-0$. On the right is the cost of the optimal path, $h^*(n)$. So $h(n)\le h^*(n)$.
+
+(c) Take edges $M\to N$ of cost 1 and $N\to G$ of cost 9, with $h(M)=10$, $h(N)=2$, $h(G)=0$. The true costs are 10 and 9, so $h$ is admissible. But $h(M)-h(N)=8>1$.
+
+\textbf{8.} The proof is Consequence 2 in Section 4. In short: take an optimal path to $n$ and the first node $n_{L+1}$ on it that is still on OPEN. Since $f$ never falls along a path, $f(n_{L+1})\le h(n)+g^*(n)$. Since A* picked $n$ first, $h(n)+g(n)\le f(n_{L+1})$. Together these give $g(n)\le g^*(n)$, and so $g(n)=g^*(n)$.
+
+It is safe to delete CLOSED nodes because their paths can never be improved. They would never need updating, and nothing would need to be passed on through them. We still need some way to stop the search leaking back and to rebuild the path.
+
+\textbf{9.} (a) CLOSED stops the search leaking back, and lets us rebuild the path. \emph{Leaking back:} frontier search bars each OPEN node from generating neighbours already expanded; SMGS keeps a boundary layer. \emph{Rebuilding:} both store relay nodes and solve the stretches between them again. Frontier search always makes a relay layer near $g\approx h$; SMGS makes one only when memory runs low.
+
+(b) \textbf{Three.} The sparse path is start, relay 1, relay 2, relay 3. Its three stretches need one call each. The stretch from relay 3 to the goal is still in memory as a dense path.
+
+\textbf{10.} (a) \textbf{True.} Some node $n'$ of an optimal path is always on OPEN with $g(n')+2h(n')\le2[g^*(n')+h^*(n')]=2f^*(S)$. The goal is picked only if its cost is no more than that.
+
+(b) \textbf{False.} It repeats earlier cycles and explores many paths to the same node. On the Week 5 map it makes 215 inspections against 15.
+
+(c) \textbf{False.} It discards all but $w$ nodes per level, and the optimal path may run through a discarded node.
+
+(d) \textbf{False.} It is the \emph{lowest} $f$ value \emph{not} in the beam. It tells the search where to resume.
+
+\end{document}

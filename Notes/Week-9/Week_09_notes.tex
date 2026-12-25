@@ -1,0 +1,936 @@
+% AI: Search Methods for Problem Solving -- Week 9 notes
+% Compile with: pdflatex Week_09_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 9}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 9: Graphplan, Goal Trees and AO*\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All seven lectures have transcripts and slides. The first three finish the topic of planning, so their slides are at the end of last week's file.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+9.1 Multi-armed robots & Multi-armed Robots & P69--P80\\
+9.2 Means ends analysis & Means Ends Analysis & P81--P87\\
+9.3 Algorithm Graphplan & Algorithm Graphplan & P88--P108\\
+9.4 Problem decomposition & Problem Decomposition & 1--16\\
+9.5 Solving goal trees with AO* & Solving Goal Trees with AO\_ & 17--25\\
+9.6 AO*: an example & AO\_\_ An example & 26--34\\
+9.7 Goal trees: deduction in logic & Goal Trees\_ Deduction in Logic & 35--50\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{P98} is slide 98 of \textit{11.\ AI-SMPS-POD-Automated-Planning.pdf}. \src{26} is slide 26 of \textit{Week 09.pdf}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{If time is short,} study mutex relations in 9.3 and all of 9.5 and 9.6. The operators pickup, putdown, unstack and stack are in the Week 8 notes.
+
+\newpage
+\section{Lecture 9.1: Multi-armed robots}
+\begin{idea}
+With more than one arm, actions can happen \emph{at the same time}, so a plan can take fewer time steps. How many it takes depends on a small detail in the operators: does lifting a block delete clear(X) or not? \src{P69--P80}
+\end{idea}
+\textbf{Link to the previous lecture.} Partial order planning (8.8) gives actions an order only when it must. With one arm the order is always total. With two arms, that freedom becomes useful.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Time step & A moment in which several actions may happen & A set of actions done in parallel\\
+Makespan & How long the plan takes & The number of time steps in the plan \src{P76}\\
+Linearisation & Doing a parallel plan one action at a time & Any topological sort of the partial order \src{P79}\\
+Holding($N$, X) & Arm $N$ holds X & A predicate with the arm number as an argument \src{P74}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Exercise: operators for two arms, and for many}
+\src{P70--P74}
+\textbf{First solution.} Make a copy of every operator for each arm: stack1, stack2, with predicates holding1(X), holding2(X), A1E, A2E. This works, but every new arm needs new operators. \src{P72}
+
+\textbf{Better solution.} Give the arm a number $N$ and make it an argument. The same four operators then serve any number of arms:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}llYY@{}}\toprule
+Operator & \textbf{Preconditions} & \textbf{Added} & \textbf{Deleted}\\\midrule
+pickup($N$, X) & ontable(X), clear(X), AE($N$) & holding($N$, X) & ontable(X), AE($N$), \emph{clear(X)?}\\
+putdown($N$, X) & holding($N$, X) & ontable(X), AE($N$), \emph{clear(X)?} & holding($N$, X)\\
+unstack($N$, X, Y) & on(X, Y), clear(X), AE($N$) & holding($N$, X), clear(Y) & on(X, Y), AE($N$), \emph{clear(X)?}\\
+stack($N$, X, Y) & holding($N$, X), clear(Y) & on(X, Y), AE($N$), \emph{clear(X)?} & holding($N$, X), clear(Y)\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{``clear(X)?''} marks the choice. \emph{Version 1:} delete clear(X) when X is lifted, and add it again when X is put somewhere. \emph{Version 2:} never touch it, as in Week 8. With one arm the two versions behave the same, because the lifted block must go somewhere next. \src{P73}
+
+\Needspace{7\baselineskip}
+\subsection{The example}
+\src{P71, P75--P78} Start: D is on A, and C is on B. Goal: $\{on(C,A),\,on(D,C)\}$. One arm needs 6 steps.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}cYY@{}}\toprule
+\textbf{Step} & \textbf{Version 1: clear is deleted} & \textbf{Version 2: clear is kept}\\\midrule
+1 & unstack(1, D, A) and unstack(2, C, B) & unstack(1, D, A) and unstack(2, C, B)\\
+2 & stack(2, C, A) & stack(2, C, A) \textbf{and} stack(1, D, C)\\
+3 & stack(1, D, C) & --\\\midrule
+\textbf{Makespan} & \textbf{3} & \textbf{2}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why the difference?} stack(1, D, C) needs clear(C). In version 1, C is not clear while arm 2 holds it, so arm 1 must wait until stack(2, C, A) makes it clear. In version 2, C stays clear in the air, so arm 1 can put D on C at the same moment that arm 2 puts C on A. I checked with a planner that 3 and 2 are the smallest possible \added.
+
+\textbf{A side effect of version 2} \src{P77}: one arm can hold B while another stacks A on it. So an arm can hold a whole \emph{stack} of blocks, and many arms can build a tower in one time step.
+
+\Needspace{7\baselineskip}
+\subsection{Exercise: an arm may hold at most two blocks}
+\src{P77, T 18:45} The lecturer's hint: you have no numbers, only predicates. \textbf{My solution} \added: use version 1, and two new predicates.
+\begin{itemize}
+\item \textbf{room(X):} X is held, and nothing is on it. pickup and unstack \emph{add} it. putdown and stack need it and \emph{delete} it.
+\item \textbf{pair(X):} X is held, with one block on it.
+\end{itemize}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}llYY@{}}\toprule
+New operator & \textbf{Preconditions} & \textbf{Added} & \textbf{Deleted}\\\midrule
+join($N$, X, Y) & holding($N$, X), room(X), room(Y) & on(X, Y), AE($N$), pair(Y) & holding($N$, X), room(X), room(Y)\\
+putdown2($N$, Y, X) & holding($N$, Y), on(X, Y), pair(Y) & ontable(Y), clear(X), AE($N$) & holding($N$, Y), pair(Y)\\
+stack2($N$, Y, X, Z) & the same, and clear(Z) & on(Y, Z), clear(X), AE($N$) & holding($N$, Y), pair(Y), clear(Z)\\\bottomrule
+\end{tabularx}\end{center}
+join puts X on a block Y that another arm is holding. It uses up room(Y), so there can be no third block. I checked all 757 states that three arms can reach with four blocks: no arm ever holds more than two.
+
+\Needspace{7\baselineskip}
+\subsection{Reading a partial plan}
+\src{P79} (1) Comb your hair. After that: left sock (2) then left shoe (3), and right sock (4) then right shoe (5). Actions 2 and 4 can be done in parallel, and so can 3 and 5. Done one at a time, there are \textbf{six} valid orders: 12345, 12435, 12453, 14235, 14523, 14253.
+
+\Needspace{7\baselineskip}
+\subsection{Choosing an action and scheduling it}
+\src{P80} These are two different decisions.
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Method} & \textbf{The first action chosen is \dots}\\\midrule
+FSSP & the first in the plan\\
+BSSP & the last in the plan\\
+GSP & the last to be scheduled, says the slide (for one goal)\\
+PSP & anywhere: choosing and scheduling are separate\\\bottomrule
+\end{tabular}\end{center}
+\begin{warn}{Slip on slides P72 and P73}
+They write $\sim$h1(Y), $\sim$h2(Y) and $\sim$h(B) as effects of stack(X, Y) and stack(A, B). It is the \emph{upper} block that is no longer held: $\sim$h1(X), $\sim$h2(X), $\sim$h(A).
+\end{warn}
+
+\newpage
+\section{Lecture 9.2: Means ends analysis}
+\begin{idea}
+Compare where you are with where you want to be, and deal with the \textbf{largest difference first}. The action that you choose first may belong in the \emph{middle} of the plan. \src{P81--P87}
+\end{idea}
+\textbf{Link to the previous lecture.} 9.1 separated choosing from scheduling. This is how people do it: we book the flight first, and think about the taxi later.
+
+\textbf{Origin.} Newell and Simon, in \emph{Human Problem Solving}. Their program was the General Problem Solver (GPS). \src{P81}
+
+\Needspace{7\baselineskip}
+\subsection{The method}
+\begin{enumerate}
+\item List the \textbf{differences} between the current state and the goal. These are the \emph{ends}.
+\item Take the largest difference. Look in the \textbf{operator-difference table} for operators that reduce it. These are the \emph{means}.
+\item Choose an operator $O_i$. First achieve its preconditions from state $S$: a recursive call.
+\item Apply $O_i$. This gives a new state $S'$.
+\item Achieve the goal $G$ from $S'$: another recursive call.
+\end{enumerate}
+\begin{center}
+\begin{tikzpicture}[b/.style={draw=ink,thick,fill=soft,rounded corners=2pt,font=\small,align=center,inner sep=4pt},r/.style={b,fill=black!14},e/.style={-Latex,thick}]
+\node[b] (g) at (0,0){Achieve $G$ from $S$};
+\node[b] (l) at (-3.2,-1.6){Reduce the largest difference};\node[r] (n) at (3.2,-1.6){Achieve $G$ from $S'$};
+\node[b] (o1) at (-6,-3.1){$O_1$};\node[b] (oi) at (-3.2,-3.1){$O_i$};\node[b] (ok) at (-.4,-3.1){$O_k$};
+\node[r] (p) at (-5,-4.7){Achieve $pre(O_i)$ from $S$};\node[b] (a) at (-.6,-4.7){Apply $O_i$, giving $S'$};
+\draw[e] (g)--(l);\draw[e] (g)--(n);\draw[e] (l)--(o1);\draw[e] (l)--(oi);\draw[e] (l)--(ok);\draw[e] (oi)--(p);\draw[e] (oi)--(a);
+\draw[thick,warnc] (-1.02,-.52) to[bend right=30] (1.02,-.52);\draw[thick,warnc] (-3.72,-3.66) to[bend right=30] (-2.45,-3.66);
+\end{tikzpicture}\end{center}
+\src{P82} The curved lines mean \textbf{AND}: do both, the left one first. The operators are \textbf{OR}: choose one. Shaded boxes are recursive calls. So means ends analysis builds an \textbf{AND-OR tree} (Lecture 9.4).
+
+\Needspace{7\baselineskip}
+\subsection{Example: IIT Madras to Parashar lake}
+\src{P83--P86}
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}\toprule
+\textbf{Distance} & \textbf{Airplane} & \textbf{Train} & \textbf{Car} & \textbf{Taxi} & \textbf{Bus} & \textbf{Walk}\\\midrule
+more than 5000 km & yes\\
+100 to 5000 km & yes & yes & yes\\
+1 to 100 km & & yes & yes & yes & yes\\
+less than 2 km & & & yes & & yes & yes\\\bottomrule
+\end{tabular}\end{center}
+\begin{enumerate}
+\item The largest difference: choose the \textbf{flight} from Chennai to Delhi.
+\item Its precondition is being at Chennai airport: take a \textbf{taxi} from IIT Madras.
+\item From Delhi airport, the remaining difference: a \textbf{bus} to Mandi.
+\item From Mandi to the lake: bus and walk, or taxi, or walk all the way.
+\end{enumerate}
+The flight was \emph{chosen} first, but it is \emph{second} in the plan.
+
+\textbf{Hierarchical planning} \src{P87} is a related idea: plan with big steps (``holiday in Himachal''), then refine each into a network of smaller ones. The course only mentions it.
+
+\newpage
+\section{Lecture 9.3: Algorithm Graphplan}
+\begin{idea}
+Work in two stages. First build a \textbf{planning graph}, which merges all the states that could be reached at each time step. Then search \emph{backwards} inside this graph for a plan. \textbf{Mutex} links show what cannot be true, or be done, at the same time. \src{P89--P108}
+\end{idea}
+\textbf{Link to earlier lectures.} It replaces search in state space (8.3) and plan space (8.7). It gives parallel plans, as in 9.1.
+
+\textbf{History} \src{P89--P90}. Blum and Furst, 1995. Plans went from tens of actions to hundreds. Other two-stage planners: \emph{Satplan} turns the problem into SAT, and \emph{CPlan} turns it into a CSP.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Proposition layer $P_i$ & All facts that \emph{might} be true after $i$ steps & The union of the effects of $A_i$; $P_0$ is the start state \src{P91}\\
+Action layer $A_i$ & All actions that might be done in step $i$ & Actions whose preconditions are in $P_{i-1}$ \src{P93}\\
+No-op & ``Do nothing'' to one fact & Precondition $p$, positive effect $p$; one for each $p$ \src{P94}\\
+Mutex & Cannot happen together & A link between two actions, or two propositions, of the \emph{same} layer \src{P98, P100}\\
+Levelled off & Nothing changes any more & $P_{i-1}=P_i$ and $MuP_{i-1}=MuP_i$ \src{P104}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{A layer is not a state.} It mixes facts from different states, which may be impossible together. Mutex links record this. \src{T 6:13}
+
+\Needspace{7\baselineskip}
+\subsection{Building the layers}
+\src{P93--P97} Start: A is on B, and B and C are on the table. The order is $P_0, A_1, P_1, A_2, P_2, \dots$
+\begin{center}\begin{tikzpicture}[p/.style={draw=black!60,fill=white,minimum width=1.75cm,minimum height=.46cm,font=\footnotesize,inner sep=1pt},a/.style={draw=ink,thick,fill=soft,font=\footnotesize,inner sep=5pt}]
+\node[p] (LontableB) at (0,-0.62){ontable(B)};
+\node[p] (LclearC) at (0,-1.24){clear(C)};
+\node[p] (LontableC) at (0,-1.86){ontable(C)};
+\node[p] (LAE) at (0,-2.48){AE};
+\node[p] (LonAB) at (0,-3.10){on(A,B)};
+\node[p] (LclearA) at (0,-3.72){clear(A)};
+\node[p,draw=goalc,very thick] (RholdingC) at (8.6,-0.00){holding(C)};
+\node[p] (RontableB) at (8.6,-0.62){ontable(B)};
+\node[p] (RclearC) at (8.6,-1.24){clear(C)};
+\node[p] (RontableC) at (8.6,-1.86){ontable(C)};
+\node[p] (RAE) at (8.6,-2.48){AE};
+\node[p] (RonAB) at (8.6,-3.10){on(A,B)};
+\node[p] (RclearA) at (8.6,-3.72){clear(A)};
+\node[p,draw=goalc,very thick] (RholdingA) at (8.6,-4.34){holding(A)};
+\node[p,draw=goalc,very thick] (RclearB) at (8.6,-4.96){clear(B)};
+\node[a] (U) at (4.3,-1.24){pickup(C)};
+\draw[thick] (LontableC.east)--(U.west);
+\draw[thick] (LclearC.east)--(U.west);
+\draw[thick] (LAE.east)--(U.west);
+\draw[thick,-Latex] (U.east)--(RholdingC.west);
+\draw[thick,dashed,warnc,-{Circle[open]}] (U.east)--(RontableC.west);
+\draw[thick,dashed,warnc,-{Circle[open]}] (U.east)--(RAE.west);
+\node[a] (V) at (4.3,-3.1){unstack(A,B)};
+\draw[thick] (LonAB.east)--(V.west);
+\draw[thick] (LclearA.east)--(V.west);
+\draw[thick] (LAE.east)--(V.west);
+\draw[thick,-Latex] (V.east)--(RholdingA.west);
+\draw[thick,-Latex] (V.east)--(RclearB.west);
+\draw[thick,dashed,warnc,-{Circle[open]}] (V.east)--(RonAB.west);
+\draw[thick,dashed,warnc,-{Circle[open]}] (V.east)--(RAE.west);
+\node[font=\small] at (0,-5.6){$P_0$};
+\node[font=\small] at (4.3,-5.6){$A_1$};
+\node[font=\small] at (8.6,-5.6){$P_1$};
+\end{tikzpicture}\end{center}
+\textbf{How to read it.} Black lines on the left: preconditions. Black arrows on the right: positive effects. Orange dashed: negative effects. No-ops are not drawn, but they are there. That is why AE is \emph{still} in $P_1$, although both actions delete it: the no-op for AE keeps it. \src{P95}
+
+\Needspace{7\baselineskip}
+\subsection{Mutex actions: four conditions}
+\src{P98} Two actions $a$ and $b$ in $A_i$ are mutex if \textbf{any one} holds:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c>{\bfseries}lYY@{}}\toprule
+& Name & \textbf{Condition} & \textbf{In plain language}\\\midrule
+1 & Competing needs & $p_a\in pre(a)$ and $p_b\in pre(b)$ are mutex in $P_{i-1}$ & they need two facts that cannot both be true\\
+2 & Inconsistent effects & $p\in\textit{effects}^+(a)$ and $p\in\textit{effects}^-(b)$ & one makes $p$ true, the other makes it false\\
+3 & Interference & $p\in pre(a)$ and $p\in\textit{effects}^-(b)$ & one destroys what the other needs\\
+4 & (no name) & both need $p$, and both delete it & both use up $p$\\\bottomrule
+\end{tabularx}\end{center}
+2 and 3 also count with $a$ and $b$ exchanged. Condition 4 is a special case of 3 \added.
+
+\textbf{Example} \src{P99}. pickup(C) and unstack(A, B) are mutex by 4: both use up AE. pickup(C) and the no-op for ontable(C) are mutex by 2.
+
+\Needspace{7\baselineskip}
+\subsection{Mutex propositions}
+\src{P100} $p$ and $q$ in $P_i$ are mutex if \textbf{every} pair of actions $\langle a,b\rangle$ in $A_i$ that produces $p$ and $q$ is mutex. One pair that is not mutex is enough to make them possible together. (An action that produces both also makes them possible.)
+
+\textbf{Example} \added, by code: all eight mutex pairs in $P_1$ above.
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+holding(A) -- holding(C) & holding(A) -- on(A, B) & holding(A) -- AE & clear(B) -- on(A, B)\\
+holding(C) -- ontable(C) & holding(C) -- clear(B) & holding(C) -- AE & clear(B) -- AE
+\end{tabular}\end{center}
+\begin{warn}{Slide P97 has an action that should not be there \texorpdfstring{\added}{[Added]}}
+It puts \textbf{stack(C, B)} into $A_2$, and so on(C, B) into $P_2$. But stack(C, B) needs holding(C) \emph{and} clear(B), and these are \textbf{mutex} in $P_1$: with one arm, you cannot lift C and take A off B in one step. An action whose own preconditions are mutex cannot be done. So stack(C, B) is not in $A_2$, and on(C, B) first appears in $P_4$. Mutex links are only introduced on the next slide, which explains the slip.
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{How the graph grows}
+\src{P102} Propositions and actions only ever \emph{increase}, because of the no-ops. Two things that are not mutex never become mutex later. The number of mutexes first goes up, and then down. For our example \added, by code, without counting no-ops as actions:
+\begin{center}\small\begin{tabular}{@{}lcccccccc@{}}\toprule
+\textbf{Layer} $i$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7\\
+\midrule
+Propositions in $P_i$ & 6 & 9 & 12 & 13 & 16 & 16 & 16 & 16\\
+Mutex pairs in $P_i$ & 0 & 8 & 22 & 26 & 50 & 46 & 42 & 42\\
+Actions in $A_i$ & -- & 2 & 7 & 11 & 15 & 18 & 18 & 18\\
+\bottomrule\end{tabular}\end{center}
+$P_6$ and $P_7$ are the same, and so are their mutexes: the graph has \textbf{levelled off}.
+
+\Needspace{25\baselineskip}
+\subsection{The algorithm}
+The slides describe it in words \src{P104, P107}. As pseudocode \added:
+\begin{algorithmic}[1]
+\Function{Graphplan}{start, goals, actions}
+\State $P_0\gets$ start; \quad $i\gets 0$
+\Loop
+\If{all goals are in $P_i$ and no two of them are mutex}
+\State plan $\gets$ \Call{SearchBack}{goals, $i$} \Comment{depth first}
+\State \textbf{if} plan found \textbf{then return} plan
+\EndIf
+\State \textbf{if} the graph has levelled off \textbf{then return} ``nix''
+\State add layers $A_{i+1}$ and $P_{i+1}$ with their mutexes; \quad $i\gets i+1$
+\EndLoop
+\EndFunction
+\Statex
+\Function{SearchBack}{goals, $i$}
+\State \textbf{if} $i=0$ \textbf{then return} success
+\For{each set of actions in $A_i$ that produces the goals, no two of them mutex}
+\State subgoals $\gets$ all preconditions of these actions
+\If{no two subgoals are mutex in $P_{i-1}$ and \Call{SearchBack}{subgoals, $i-1$} succeeds}
+\State \Return success, with these actions as step $i$
+\EndIf
+\EndFor
+\State \Return failure \Comment{backtrack}
+\EndFunction
+\end{algorithmic}
+\textbf{Goals that are not mutex do not promise a plan.} Mutexes look only at \emph{pairs}. Three facts can be possible two by two, but not all together. Then \fn{SearchBack} fails, and the graph gets another layer. \src{P107}
+
+\textbf{Why is the plan the shortest?} \src{T 37:04} The graph is grown one layer at a time, and searched at every layer from the first possible one. So the first plan found has the smallest number of layers: the \textbf{smallest makespan}. It need not have the fewest actions \added.
+
+\Needspace{7\baselineskip}
+\subsection{Example \texorpdfstring{\added}{[Added]}}
+Same start; goal $\{on(B,C)\}$. on(B, C) first appears in $P_4$. Search back:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Layer} & \textbf{Action chosen} & \textbf{Subgoals in the layer before}\\\midrule
+4 & stack(B, C) & holding(B), clear(C)\\
+3 & pickup(B), no-op & ontable(B), clear(B), AE, clear(C)\\
+2 & putdown(A), no-ops & holding(A), ontable(B), clear(B), clear(C)\\
+1 & unstack(A, B), no-ops & on(A, B), clear(A), AE, ontable(B), clear(C): all in $P_0$\\\bottomrule
+\end{tabularx}\end{center}
+Plan: \textbf{unstack(A, B), putdown(A), pickup(B), stack(B, C)}.
+\begin{warn}{``Levelled off, so return nix'' is too simple \texorpdfstring{\added}{[Added]}}
+Slide P104 says that if the goals are \emph{not present} (without mutexes) in a levelled graph, there is no solution. That is right. But slide P107 returns ``nix'' at level-off even when the goals \emph{are} present and only the search has failed. That can miss a plan.
+
+\textbf{Example, by code.} Start: C is on B; D and A are on the table. Goal: on(A, B), on(B, D), on(D, C). The goals are free of mutexes in $P_6$, and $P_6=P_7$, so the graph has levelled off. But the shortest plan has \textbf{8} steps: unstack(C, B), putdown(C), pickup(D), stack(D, C), pickup(B), stack(B, D), pickup(A), stack(A, B). The original algorithm remembers the goal sets that failed, and stops only when that record stops changing too. \textbf{In the exam, use the lecture's rule.}
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Removing a deleted fact from the next layer. It stays, because of the no-op.
+\item Drawing a mutex link between different layers.
+\item Calling two propositions mutex because \emph{one} pair of producers is mutex. It must be \emph{all} pairs.
+\item Forgetting the no-ops when you look for mutexes.
+\end{itemize}
+
+\newpage
+\section{Lecture 9.4: Problem decomposition}
+\begin{idea}
+Look at the \emph{goal}, and break it into smaller problems that can be solved separately. An \textbf{AND-OR tree} shows this: OR means choose one, AND means do all. The solution is a \emph{subtree}, not a path. \src{1--16}
+\end{idea}
+\textbf{Link to the previous lectures.} Means ends analysis (9.2) already gave us a tree with AND and OR. Now we study such trees for themselves.
+
+\Needspace{7\baselineskip}
+\subsection{Why break up a problem?}
+\src{3--8} Plan an evening: an activity, a movie and a dinner. Your friends must accept all three. They like the \textbf{beach}; \textbf{The Matrix} or \textbf{Bhuvan Shome}; and \textbf{Saravana Bhavan}.
+
+\textbf{Depth first search} chooses the mall first and then tries 4 movies $\times$ 2 restaurants, all rejected. The mall was the \textbf{culprit}, but the search undoes only its \emph{last} choice (chronological backtracking). It finds a plan at the \textbf{10th} proposal \added.
+
+\textbf{Decomposed,} the three choices are independent. You settle each one alone:
+\begin{center}
+\begin{tikzpicture}[b/.style={draw=ink,thick,rounded corners=2pt,font=\footnotesize,inner sep=3pt,fill=white},yy/.style={b,fill=goalc!18,draw=goalc},e/.style={thick,black!45},m/.style={line width=1.8pt,ink}]
+\node[b] (p) at (0,0){Plan an outing};\node[b] (o) at (-5,-1.2){Activity};\node[b] (m) at (0,-1.2){Movie};\node[b] (d) at (5,-1.2){Dinner};
+\draw[m] (p)--(o);\draw[m] (p)--(m);\draw[m] (p)--(d);\draw[thick,warnc] (-1.75,-.42) to[bend right=25] (1.75,-.42);
+\node[b] (a1) at (-6,-2.5){Mall};\node[yy] (a2) at (-4.6,-2.5){Beach};\node[yy] (m1) at (-2.8,-2.5){The Matrix};\node[b] (m2) at (-1.55,-2.5){AI};\node[b] (m3) at (.0,-2.5){Bhuvan Shome};\node[b] (m4) at (2.45,-2.5){Seven Samurai};\node[b] (d1) at (4.6,-2.5){Pizza Hut};\node[yy] (d2) at (6.9,-2.5){Saravana Bhavan};
+\draw[e] (o)--(a1);\draw[m] (o)--(a2);\draw[m] (m)--(m1);\draw[e] (m)--(m2);\draw[e] (m)--(m3);\draw[e] (m)--(m4);\draw[e] (d)--(d1);\draw[m] (d)--(d2);
+\end{tikzpicture}\end{center}
+\src{8} The curved line joins the three AND edges. Thick: the solution, which is a \textbf{subtree}.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+AND arc & All parts must be solved & A hyperedge from a node to several children \src{8, 15}\\
+OR arc & One choice is enough & An ordinary edge; the options are alternatives \src{8}\\
+Goal tree & The AND-OR tree of a goal & Root = goal, leaves = primitive problems \src{15}\\
+Primitive & Needs no more work & Labelled \textbf{SOLVED}; it may still have a cost \src{2, 15}\\
+Live & Must still be refined & Not solved and not yet expanded \src{2}\\
+Edge cost & The price of transforming the problem & Added for \emph{every} edge used \src{15}\\
+$h(n)$ & A guess of the cost of solving $n$ & Heuristic estimate \src{15}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Examples in the lecture}
+\begin{itemize}
+\item \textbf{Symbolic integration} \src{10--11}. $\int \frac{x^4}{(1-x^2)^{5/2}}dx$ becomes $\int\tan^4 y\,dy$ with $x=\sin y$. Different substitutions are \textbf{OR}. A sum, $\int(-1+z^2+\frac{1}{1+z^2})\,dz$, splits into three integrals: \textbf{AND}. Answer: $\frac13\tan^3(\arcsin x)-\tan(\arcsin x)+\arcsin x$. I checked it by differentiating.
+\item \textbf{Dendral} \src{12--14}, Stanford, 1965--80. It found the structure of a molecule from its formula by exploring an AND-OR graph, and compared a predicted spectrogram with the real one. It showed that \emph{knowledge} can beat general search. It is a \emph{graph}, because one subproblem can belong to several problems.
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Layered goal trees}
+\src{16} A node with both kinds of arc can be rewritten so that each level is only OR or only AND. $G\to A$ or $(B\text{ and }C)$ becomes $G\to A$ or $BC$, and then $BC\to B$ and $C$. \textbf{Compare a game tree:} MAX \emph{chooses} (OR), and must be ready for \emph{all} of MIN's moves (AND).
+\begin{warn}{Slips on slides 10 and 11 \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item With $z=\tan y$, the integral is $\int\frac{z^4}{1+z^2}\,dz$. Slide 10 has $1+z^4$. (Only $1+z^2$ fits slide 11, since $\frac{z^4}{1+z^2}=-1+z^2+\frac{1}{1+z^2}$.)
+\item Slide 11 calls the AND step ``integration by parts''. It is the \emph{sum rule}: the integral of a sum is the sum of the integrals.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 9.5: Solving goal trees with AO*}
+\begin{idea}
+AO* keeps the graph it has built and \emph{marks} the best option at every node. Again and again: follow the marks down and expand a live node (\textbf{forward phase}), then carry the new costs and SOLVED labels up (\textbf{backward phase}). It stops when the root is solved. \src{17--25}
+\end{idea}
+\textbf{Link to the previous lecture.} It is A* for AND-OR graphs. A stands for AND, O for OR. (Martelli and Montanari, 1978; Nilsson, 1980.) It also looks like SSS* from Week 7. \src{T 02:45}
+
+\Needspace{7\baselineskip}
+\subsection{The cost of a node}
+\added{} in this form; the lecture explains it with numbers \src{20--21}. For an option $o=\{c_1,\dots,c_k\}$ of node $n$:
+\[cost(o)=\sum_{i}\bigl(cost(c_i)+edge(n,c_i)\bigr),\qquad cost(n)=\min_{o}\,cost(o).\]
+\textbf{Add over an AND, take the smallest over an OR.} A node that is not expanded has $cost(n)=h(n)$.
+
+\Needspace{7\baselineskip}
+\subsection{Which node next? Not the one with the lowest \texorpdfstring{$h$}{h}}
+\src{20--21}
+\begin{center}
+\begin{tikzpicture}[n/.style={draw=ink,thick,circle,minimum size=.75cm,inner sep=0pt,font=\small,fill=white},h/.style={font=\scriptsize},m/.style={line width=1.8pt,ink},e/.style={thick,black!50}]
+\node[n] (g) at (0,0){$G$};\node[n] (a) at (-2.6,-1.6){$A$};\node[n] (b) at (1,-1.6){$B$};\node[n] (c) at (2.8,-1.6){$C$};
+\draw[m] (g)--node[left,h]{4}(a);\draw[e] (g)--node[left,h]{3}(b);\draw[e] (g)--node[right,h]{2}(c);\draw[thick,warnc] (.37,-.6) to[bend right=25] (.82,-.47);
+\node[h,below=0pt of b]{22};\node[h,below=0pt of c]{24};\node[h,left=1pt of a]{$42\to45$};\node[h,right=3pt of g]{$45\to46\to49$};
+\node[n] (d) at (-4.6,-3.3){$D$};\node[n] (e) at (-3.3,-3.3){$E$};\node[n] (f) at (-1.9,-3.3){$F$};\node[n] (k) at (-.6,-3.3){$H$};
+\draw[e] (a)--node[left,h]{4}(d);\draw[e] (a)--node[left=-1pt,h]{3}(e);\draw[m] (a)--node[right=-1pt,h]{3}(f);\draw[m] (a)--node[right,h]{2}(k);
+\draw[thick,warnc] (-3.12,-2.05) to[bend right=25] (-2.78,-2.15);\draw[thick,warnc] (-2.42,-2.15) to[bend right=25] (-2.1,-2.05);
+\node[h,below=0pt of d]{23};\node[h,below=0pt of e]{24};\node[h,below=0pt of f]{22};\node[h,below=0pt of k]{18};
+\end{tikzpicture}\end{center}
+$B$ has the lowest estimate, 22. But $B$ is useful only together with $C$: $22+3+24+2=51$. The other option costs only $42+4=46$. So $A$ is expanded. Its options cost $23+4+24+3=54$ and $22+3+18+2=45$. So $A$ becomes 45, and $G$ becomes $45+4=49$, still better than 51. The next live nodes are $F$ and $H$. (The slide calls the last node $G$ again; I write $H$.)
+
+\Needspace{36\baselineskip}
+\subsection{The algorithm}
+\src{22--24}
+\begin{algorithmic}[1]
+\Function{AO*}{start, Futility}
+\State add start to $G$; \quad compute $h$(start); \quad solved(start) $\gets$ \textsc{false}
+\While{solved(start) $=$ \textsc{false} and $h$(start) $\le$ Futility}
+\Statex \hspace{1.4cm}\textsc{forward phase}
+\State $U\gets$ trace marked paths in $G$ to a set of unexpanded nodes
+\State $N\gets$ select a node from $U$
+\State children $\gets$ \Call{Successors}{$N$}
+\If{children is empty}
+\State $h(N)\gets$ Futility
+\Else
+\State remove any looping members from children
+\For{each $S\in$ children}
+\State add $S$ to $G$; \quad compute $h(S)$
+\State \textbf{if} $S$ is primitive \textbf{then} solved($S$) $\gets$ \textsc{true}
+\EndFor
+\EndIf
+\Statex \hspace{1.4cm}\textsc{propagate back}
+\State $M\gets\{N\}$ \Comment{set of modified nodes}
+\While{$M$ is not empty}
+\State $D\gets$ remove deepest node from $M$
+\State compute best cost of $D$ from its children
+\State mark best option at $D$ as \textsc{marked}
+\If{all nodes connected through marked arcs are solved}
+\State solved($D$) $\gets$ \textsc{true}
+\EndIf
+\State \textbf{if} $D$ has changed \textbf{then} add all parents of $D$ to $M$
+\EndWhile
+\EndWhile
+\If{solved(start) $=$ \textsc{true}}
+\State \Return the marked subgraph from start
+\Else
+\State \Return null
+\EndIf
+\EndFunction
+\end{algorithmic}
+\textbf{Why each part is there}
+\begin{itemize}
+\item \textbf{Futility:} the most you are willing to pay. If the estimate goes above it, give up. \src{T 10:21}
+\item \textbf{Any node of $U$ will do,} because all of them must be solved. Taking the most \emph{expensive} first may show earlier that this plan is bad. \src{T 10:21}
+\item \textbf{Looping members:} problem A may turn into B, and B back into A. \src{T 10:21}
+\item \textbf{Deepest first:} a node must be updated \emph{after} its children, or it would use old costs.
+\item \textbf{All parents:} it is a graph, so a node can have more than one parent.
+\item \textbf{``Changed''} means a new cost \emph{or} a new SOLVED label. \src{T 13:51}
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{When is it optimal?}
+\src{25} \textbf{AO* is admissible if $h$ never overestimates}, just like A*. The lecture gives the idea informally: a partial solution that looks worse than a finished one can only get worse. Here is a proof \added, for finite graphs without loops.
+\begin{enumerate}
+\item \textbf{Claim: every cost in the graph is at most the true cost.} For a node that is not expanded, $cost(n)=h(n)\le h^*(n)$, by assumption.
+\item For an expanded node, look at its truly best option. The costs of the children are at most their true costs, so this option's cost is at most $h^*(n)$. The minimum over all options is not larger. So $cost(n)\le h^*(n)$. Working up from the leaves, this holds everywhere.
+\item \textbf{A solved node has an exact cost.} Everything below its marks is solved down to primitive nodes, so $cost(n)$ is the cost of a \emph{real} solution. So $cost(n)\ge h^*(n)$.
+\item At the end the root is solved. By steps 2 and 3, $cost(root)=h^*(root)$. The solution is optimal. $\square$
+\end{enumerate}
+\textbf{A question from a student} \src{T 02:45}: if one option is fully solved, do we still look at the other? Say the solved one costs 80 and the other is \emph{estimated} at 90. No: with underestimates, 90 can only go up. But if the open option had been 75, it would have to be explored.
+
+\textbf{Four admissible algorithms, one pattern:} Branch and Bound, A*, SSS* and AO*. \emph{Refine the best-looking partial solution until the best one is fully refined.} \src{T 16:50}
+\begin{warn}{Small points}
+\begin{itemize}
+\item \textbf{Line 3} (line 4 on the slide) says $h(start)\le Futility$, but the transcript says ``less than''. It matters \added: if the root itself has no successors, its cost is set to exactly Futility, and with $\le$ the loop would go on.
+\item \textbf{Shared nodes} \added. The cost formula counts a node once for \emph{each} use. So a subproblem used twice is paid for twice. The lecture's slides do the same.
+\end{itemize}
+\end{warn}
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+It recomputes all costs after each expansion, instead of keeping the set $M$. No loops allowed.
+\begin{lstlisting}
+def ao_star(graph, h, edge, start):
+    # graph[n] = list of options; an option is a tuple of children.
+    # A node with no options is primitive.
+    expanded, order = set(), []
+    while True:
+        cost, mark, solved = {}, {}, {}
+        def update(n):                        # backward phase
+            if n in cost:
+                return
+            if n not in expanded:
+                cost[n], solved[n] = h[n], not graph[n]
+                return
+            for option in graph[n]:
+                for c in option:
+                    update(c)
+            def rank(o):                      # ties: prefer a solved option
+                return (sum(cost[c] + edge for c in o),
+                        not all(solved[c] for c in o))
+            mark[n] = min(graph[n], key=rank)
+            cost[n] = rank(mark[n])[0]
+            solved[n] = all(solved[c] for c in mark[n])
+        update(start)
+        if solved[start]:
+            return cost[start], mark, order
+        live, todo = [], [start]              # forward phase
+        while todo:
+            n = todo.pop(0)
+            if n in expanded:
+                todo.extend(mark[n])
+            elif not solved[n]:
+                live.append(n)
+        n = max(live, key=lambda x: h[x])     # most expensive first
+        expanded.add(n)
+        order.append(n)
+
+graph = {"S": [("A", "B"), ("C", "D")], "A": [("E", "F"), ("p",)],
+         "B": [("G", "H")], "C": [("G", "H"), ("J",)],
+         "D": [("q", "r"), ("M",)], "E": [("t", "u")], "F": [("u",)],
+         "G": [("v",)], "H": [("v",)], "J": [("K",), ("L",), ("M",)],
+         "K": [("p",), ("L",)], "L": [("w",)], "M": [("w",)]}
+h = dict(S=21, A=6, B=7, C=4, D=5, E=6, F=8, G=3, H=4, J=7, K=9, L=10, M=10)
+for leaf in "pqrtuvw":
+    graph[leaf], h[leaf] = [], 0
+print(ao_star(graph, h, 1, "S")[0], ao_star(graph, h, 10, "S")[0])   # 8 70
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Expanding the node with the smallest $h$. Follow the \emph{marks}, and check them after every change.
+\item Forgetting the edge costs: one for \emph{every} edge of an AND arc.
+\item Calling a node solved when \emph{some} option is solved. It must be the \emph{marked} one.
+\item Adding a node's value \emph{and} its children's values. \src{9.6, T 03:19}
+\end{itemize}
+
+\newpage
+\section{Lecture 9.6: AO*, an example}
+\begin{idea}
+The same graph is solved twice. With edges of cost 1, the estimates are too \emph{high}: AO* finishes quickly, but the answer need not be optimal. With edges of cost 10, they are too \emph{low}: AO* moves back and forth, expands more nodes, and the answer is optimal. \src{26--34}
+\end{idea}
+\textbf{Link to the previous lecture.} It shows why the condition on $h$ matters.
+
+\textbf{The graph} \src{26}. The numbers are the estimates. The slide has no names, so the letters are mine. Double circles are primitive nodes, with cost 0.
+\begin{center}\begin{tikzpicture}[scale=.92,n/.style={draw=ink,thick,circle,minimum size=.86cm,inner sep=0pt,font=\footnotesize,fill=white},s/.style={n,double,double distance=1.3pt,draw=goalc,minimum size=.6cm}]
+\node[n] (S) at (5.2,0){$S$ 21};
+\node[n] (A) at (1.6,-1.5){$A$ 6};
+\node[n] (B) at (3.2,-1.5){$B$ 7};
+\node[n] (C) at (6.6,-1.5){$C$ 4};
+\node[n] (D) at (8.8,-1.5){$D$ 5};
+\node[s] (q) at (11.2,-1.5){$q$};
+\node[s] (r) at (11.2,-2.6){$r$};
+\node[n] (G) at (3.8,-3.1){$G$ 3};
+\node[n] (H) at (5.4,-3.1){$H$ 4};
+\node[n] (E) at (0.5,-4.4){$E$ 6};
+\node[n] (F) at (1.9,-4.4){$F$ 8};
+\node[s] (v) at (4.6,-4.4){$v$};
+\node[n] (J) at (7.6,-4.2){$J$ 7};
+\node[n] (K) at (6.2,-5.7){$K$ 9};
+\node[n] (L) at (7.9,-5.7){$L$ 10};
+\node[n] (M) at (9.6,-5.7){$M$ 10};
+\node[s] (t) at (0,-5.7){$t$};
+\node[s] (u) at (1.5,-5.7){$u$};
+\node[s] (p) at (3.8,-7){$p$};
+\node[s] (w) at (8.8,-7){$w$};
+\draw[thick,-Latex,black!65] (S)--(A);
+\draw[thick,-Latex,black!65] (S)--(B);
+\draw[very thick,warnc] (4.462,-0.308) arc[start angle=-157.4,end angle=-143.1,radius=0.8];
+\draw[thick,-Latex,black!65] (S)--(C);
+\draw[thick,-Latex,black!65] (S)--(D);
+\draw[very thick,warnc] (5.746,-0.585) arc[start angle=-47.0,end angle=-22.6,radius=0.8];
+\draw[thick,-Latex,black!65] (A)--(E);
+\draw[thick,-Latex,black!65] (A)--(F);
+\draw[very thick,warnc] (1.316,-2.248) arc[start angle=-110.8,end angle=-84.1,radius=0.8];
+\draw[thick,-Latex,black!65] (A)--(p);
+\draw[thick,-Latex,black!65] (B)--(G);
+\draw[thick,-Latex,black!65] (B)--(H);
+\draw[very thick,warnc] (3.481,-2.249) arc[start angle=-69.4,end angle=-36.0,radius=0.8];
+\draw[thick,-Latex,black!65] (C)--(G);
+\draw[thick,-Latex,black!65] (C)--(H);
+\draw[very thick,warnc] (5.905,-1.897) arc[start angle=-150.3,end angle=-126.9,radius=0.8];
+\draw[thick,-Latex,black!65] (C)--(J);
+\draw[thick,-Latex,black!65] (D)--(q);
+\draw[thick,-Latex,black!65] (D)--(r);
+\draw[very thick,warnc] (9.527,-1.833) arc[start angle=-24.6,end angle=0.0,radius=0.8];
+\draw[thick,-Latex,black!65] (D)--(M);
+\draw[thick,-Latex,black!65] (G)--(v);
+\draw[thick,-Latex,black!65] (H)--(v);
+\draw[thick,-Latex,black!65] (E)--(t);
+\draw[thick,-Latex,black!65] (E)--(u);
+\draw[very thick,warnc] (0.213,-5.147) arc[start angle=-111.0,end angle=-52.4,radius=0.8];
+\draw[thick,-Latex,black!65] (F)--(u);
+\draw[thick,-Latex,black!65] (J)--(K);
+\draw[thick,-Latex,black!65] (J)--(L);
+\draw[thick,-Latex,black!65] (J)--(M);
+\draw[thick,-Latex,black!65] (K)--(p);
+\draw[thick,-Latex,black!65] (K)--(L);
+\draw[thick,-Latex,black!65] (L)--(w);
+\draw[thick,-Latex,black!65] (M)--(w);
+\end{tikzpicture}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Run 1: every edge costs 1}
+\src{27--29}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clYcccl@{}}\toprule
+& \textbf{Expand} & \textbf{New costs below} $S$ & $\mathbf{(A,B)}$ & $\mathbf{(C,D)}$ & \textbf{Cost of} $S$ & \textbf{Live nodes next}\\\midrule
+1 & $S$ & -- & 15 & \textbf{11} & 11 & $C$, $D$\\
+2 & $D$ & $D$: 5 $\to$ 2 \textbf{solved} & 15 & \textbf{8} & 8 & $C$\\
+3 & $C$ & $C$: 4 $\to$ 8 & 15 & \textbf{12} & 12 & $J$\\
+4 & $J$ & $J$: 7 $\to$ 10, $C$: 8 $\to$ 9 & 15 & \textbf{13} & 13 & $G$, $H$\\
+5 & $G$ & $G$: 3 $\to$ 1 \textbf{solved}, $C$: 9 $\to$ 7 & 15 & \textbf{11} & 11 & $H$\\
+6 & $H$ & $H$: 4 $\to$ 1 \textbf{solved}, $C$: 7 $\to$ 4 \textbf{solved} & 15 & \textbf{8} & 8, \textbf{solved} & --\\
+\bottomrule\end{tabularx}\end{center}
+Bold: the option marked at $S$.
+\textbf{How to read it.} After $S$: left $=6+7+2=15$, right $=4+5+2=11$, so the right option is marked. After $J$: its cost goes from 7 to $9+1=10$, so $C$ through $J$ would cost 11. The mark at $C$ moves to $(G,H)$, which costs $3+4+2=9$.
+
+AO* stops with cost \textbf{8}, using $D\to(q,r)$ and $C\to(G,H)$. It never looked at the left side.
+\begin{warn}{The answer 8 is not optimal \texorpdfstring{\added}{[Added]}}
+The lecture says only that optimality is not \emph{guaranteed}. In fact the best cost is \textbf{7}. Use $C\to J\to K\to p$: this costs 3, not 4. (The left side also gives 7: $A\to p$ costs 1, $B\to(G,H)$ costs 4, plus 2.) AO* missed it because $h(K)=9$ and $h(J)=7$ are far too high: the true costs are 1 and 2.
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{Run 2: every edge costs 10}
+\src{30--34} Now all estimates are too low.
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clYcccl@{}}\toprule
+& \textbf{Expand} & \textbf{New costs below} $S$ & $\mathbf{(A,B)}$ & $\mathbf{(C,D)}$ & \textbf{Cost of} $S$ & \textbf{Live nodes next}\\\midrule
+1 & $S$ & -- & 33 & \textbf{29} & 29 & $C$, $D$\\
+2 & $D$ & $D$: 5 $\to$ 20 \textbf{solved} & \textbf{33} & 44 & 33 & $A$, $B$\\
+3 & $B$ & $B$: 7 $\to$ 27 & 53 & \textbf{44} & 44 & $C$\\
+4 & $C$ & $C$: 4 $\to$ 17 & \textbf{53} & 57 & 53 & $A$, $G$, $H$\\
+5 & $H$ & $H$: 4 $\to$ 10 \textbf{solved}, $B$: 27 $\to$ 33, $C$: 17, same & 59 & \textbf{57} & 57 & $J$\\
+6 & $J$ & $J$: 7 $\to$ 19, $C$: 17 $\to$ 29 & \textbf{59} & 69 & 59 & $A$, $G$\\
+7 & $G$ & $G$: 3 $\to$ 10 \textbf{solved}, $B$: 33 $\to$ 40 \textbf{solved}, $C$: 29, same & \textbf{66} & 69 & 66 & $A$\\
+8 & $A$ & $A$: 6 $\to$ 10 \textbf{solved} & 70 & \textbf{69} & 69 & $K$\\
+9 & $K$ & $K$: 9 $\to$ 10 \textbf{solved}, $J$: 19 $\to$ 20 \textbf{solved}, $C$: 29 $\to$ 30 \textbf{solved} & 70 & \textbf{70} & 70, \textbf{solved} & --\\
+\bottomrule\end{tabularx}\end{center}
+Bold: the option marked at $S$.
+It stops with cost \textbf{70}, using $D\to(q,r)$ and $C\to J\to K\to p$. This is optimal. Both options of $S$ cost 70 at the end.
+
+\textbf{Compare.} 9 nodes expanded instead of 6. The mark at $S$ changed sides again and again, because each option looks cheap until it is refined. The root's cost only went \emph{up}. In run 1 it went up and down.
+\begin{warn}{A mistake on slide 31}
+After $C$ is expanded, the slide keeps the mark on the right, with 57. The left option costs only 53. \textbf{The lecturer notices it} \src{T 15:44} and leaves it ``as a small exercise''.
+
+\textbf{Solution of the exercise.} The mark moves left, so a live node on the left is next, say $H$, and not $J$. The left side then costs 59, more than 57, and the search comes back for $J$. My table above is this corrected run. The slides expand $J$ before $H$. The same nine nodes are expanded in the end, and the answer is the same.
+
+\emph{Another small slip:} at \textbf{T 18:25} he says that the right side costs 67. After $H$ is solved, it is 69, as slide 33 shows.
+\end{warn}
+\textbf{Try it yourself.} The Week 9 app, \texttt{aostar\_stepper.html}, has both runs. You can change the edge cost, or click on a live node to expand it.
+
+\newpage
+\section{Lecture 9.7: Goal trees and deduction in logic}
+\begin{idea}
+Finding a proof is also search. \textbf{Backward chaining} starts from the statement to be proved, and uses rules backwards to get simpler goals. A rule with several conditions gives an AND; several rules for the same goal give an OR. So this is a goal tree again. \src{35--50}
+\end{idea}
+\textbf{Link to the previous lectures.} The AND-OR tree of 9.4 returns. The language \emph{Prolog} searches it depth first.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Knowledge base (KB) & What we accept as true & A set of sentences: facts and rules \src{36}\\
+Entailment & Must $\alpha$ be true if the KB is true? & A notion about \emph{truth} \src{T 00:14}\\
+Proof & Steps that produce $\alpha$ by rules & A notion about \emph{symbols}; in a \textbf{sound} logic, what is proved is true\\
+Modus ponens & From ``if $\alpha$ then $\beta$'' and $\alpha$, get $\beta$ & A rule of inference \src{T 06:03}\\
+Forward chaining & From facts towards the goal & Match the conditions, add the conclusion \src{37}\\
+Backward chaining & From the goal towards facts & Match the conclusion; the conditions become new goals \src{38, 42}\\
+Substitution $\theta$ & Which value each variable gets & $\theta=\{\langle ?z, Plato\rangle\}$ \src{39}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{From a rule to new goals}
+\src{37--39} All men are mortal: $\forall x\,(Man(x)\supset Mortal(x))$. Socrates is a man: $Man(Socrates)$.
+\begin{itemize}
+\item \textbf{Forward:} match $Man(Socrates)$ with the condition and conclude $Mortal(Socrates)$.
+\item \textbf{Backward:} the goal $Mortal(?z)$ asks ``\emph{is there} a $z$ that is mortal?'' It matches the conclusion of the rule, so the new goal is $Man(?z)$. This matches a fact, with $?z=Socrates$.
+\end{itemize}
+A variable in a \emph{rule} means ``for all''. A variable in a \emph{goal} means ``there exists''. So the answer is not only ``yes'': it also gives a value for $?z$, and there can be several. This is called \textbf{deductive retrieval}. \src{38--39}
+
+\textbf{Several conditions} \src{42}. With the rule ``if $P(?x)$ and $Q(?x)$ then $R(?x)$'', the goal $\{R(?x)\}$ becomes the goal set $\{P(?x),Q(?x)\}$: an AND node. \textbf{One difference from the outing example:} the parts are \emph{connected}. The same $x$ must satisfy both.
+
+\Needspace{7\baselineskip}
+\subsection{Trace: is there a nice toy?}
+\src{43--46} Rule 1: green and circle $\Rightarrow$ nice toy. Rule 2: red and square $\Rightarrow$ nice toy. Facts: green A, green B, circle C, red C, red D, square D, circle E.
+\begin{center}\small
+\begin{tabular}{@{}clll@{}}\toprule
+& \textbf{Goal set} & \textbf{Substitution} & \textbf{Result}\\\midrule
+1 & \{niceToy(?x)\} & & try rule 1\\
+2 & \{green(?x), circle(?x)\} & & \\
+3 & \{circle(A)\} & ?x = A & \textbf{fail}, backtrack\\
+4 & \{circle(B)\} & ?x = B & \textbf{fail}; no more green things: try rule 2\\
+5 & \{red(?x), square(?x)\} & & \\
+6 & \{square(C)\} & ?x = C & \textbf{fail}, backtrack\\
+7 & \{square(D)\} & ?x = D & true\\
+8 & \{\} & ?x = D & \textbf{success: D is a nice toy}\\\bottomrule
+\end{tabular}\end{center}
+\src{45} An \emph{empty} goal set means success.
+
+\Needspace{7\baselineskip}
+\subsection{The outing in Prolog}
+\src{47--50} In \texttt{dinnerPlan(X) :- restaurant(X), likes(friend,X).} the conclusion comes \emph{first}. That suits backward chaining, which looks for a conclusion that matches the goal. Capital letters are variables, small letters are constants.
+
+The search goes depth first, left to right: mall (\textbf{fail}), beach; The Matrix; Pizza Hut (\textbf{fail}), Saravana Bhavan. Here the bad choice ``mall'' fails \emph{at once}, because the friend's opinion is tested directly after it. This is what decomposition gives us.
+\begin{warn}{The program on slide 47 would fail \texorpdfstring{\added}{[Added]}}
+It has \texttt{restaurant(saravanaBhavan)} but \texttt{likes(friend, sarvanaBhavan)}: the names are spelled differently. To Prolog they are two different constants, so dinnerPlan has \textbf{no} solution. Slide 48 has the correct spelling. My Python version below gives no answer with the misspelled fact, and the lecture's answer with the correct one.
+\end{warn}
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+A tiny backward chainer. It has no nested terms, and tries facts and rules in the order given, like Prolog.
+\begin{lstlisting}
+def walk(t, s):                         # follow the bindings of a variable
+    while t in s:
+        t = s[t]
+    return t
+
+def unify(a, b, s):                     # make two formulas equal, or None
+    if len(a) != len(b):
+        return None
+    for x, y in zip(a, b):
+        x, y = walk(x, s), walk(y, s)
+        if x == y:
+            continue
+        if x[0] == "?":
+            s = {**s, x: y}
+        elif y[0] == "?":
+            s = {**s, y: x}
+        else:
+            return None
+    return s
+
+def prove(goals, kb, s, depth=0):       # yields every substitution that works
+    if not goals:
+        yield s                         # empty goal set: success
+        return
+    first, rest = goals[0], goals[1:]
+    for head, body in kb:
+        def new(f):                     # fresh variable names for each use
+            return tuple(t + str(depth) if t[0] == "?" else t for t in f)
+        s2 = unify(first, new(head), s)
+        if s2 is not None:
+            yield from prove([new(f) for f in body] + rest, kb, s2, depth + 1)
+
+def facts(*lines):
+    return [(tuple(line.split()), []) for line in lines]
+
+toys = [(("niceToy", "?x"), [("green", "?x"), ("circle", "?x")]),
+        (("niceToy", "?x"), [("red", "?x"), ("square", "?x")])]
+toys += facts("green A", "green B", "circle C", "red C", "red D",
+              "square D", "circle E")
+print([walk("?z", s) for s in prove([("niceToy", "?z")], toys, {})])  # ['D']
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Using different values for the same variable in one rule: C is a circle and A is green, but that does not make a nice toy.
+\item Reading a variable in a goal as ``for all''.
+\item Thinking that a failed branch means that the goal is false. First backtrack to the other facts and rules.
+\end{itemize}
+
+\newpage
+\section{Week 9: comparing the methods}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYYY@{}}\toprule
+& \textbf{Means ends analysis} & \textbf{Graphplan} & \textbf{AO*} & \textbf{Backward chaining}\\\midrule
+Searches in & an AND-OR tree of differences & a planning graph & an AND-OR graph with costs & an AND-OR tree of goals\\
+Next step & largest difference & next layer; then depth first, backwards & live node on the marked path & first goal, first rule (depth first)\\
+Uses estimates? & a rough ``size'' of the difference & no & yes, $h$ & no\\
+Solution is & a plan & a parallel plan & a subgraph & a proof and a substitution\\
+Stops when & no difference is left & plan found, or levelled off & root is SOLVED, or cost above Futility & goal set is empty, or all choices fail\\
+Optimal? & no \added & smallest makespan & if $h$ never overestimates & no costs\\
+Weak point & no guarantee \added & every action must be written out for real objects \added & keeps the whole graph in memory \added & can loop on recursive rules \added\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabularx}{.92\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{A*} & \textbf{AO*}\\\midrule
+Graph & OR only & AND and OR\\
+Solution & a path & a subtree or subgraph\\
+Memory & OPEN and CLOSED & the graph itself, with marks\\
+Next node & lowest $f$ on OPEN & any live node on the marked path\\
+Costs go & forwards: $g$ along the path & upwards: from children to parents\\
+Ends when & the goal is taken from OPEN & the root is labelled SOLVED\\
+Admissible if & $h\le h^*$ & $h\le h^*$\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 9: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Many arms.} Write the arm as an argument: stack($N$, X, Y). Makespan = number of time steps. Example D on A, C on B: 6 steps with one arm; with two arms 3 if clear is deleted on lifting, 2 if not.
+
+\textbf{Means ends analysis.} Largest difference first; operator-difference table; achieve $pre(O_i)$, apply $O_i$, go on from $S'$. Builds an AND-OR tree. The first action chosen can be in the middle of the plan.
+
+\textbf{Planning graph.} $P_0,A_1,P_1,A_2,\dots$ No-ops keep every fact. Layers only grow. Mutexes go up, then down.
+
+\textbf{Mutex actions:} (1) competing needs, (2) inconsistent effects, (3) interference, (4) both use up $p$. \textbf{Mutex propositions:} \emph{all} pairs of producers are mutex.
+
+\textbf{Graphplan.} Grow until all goals are present and not mutex; search back depth first; if that fails, add a layer. Stop with ``nix'' when levelled off: $P_{i-1}=P_i$ and $MuP_{i-1}=MuP_i$. Gives the smallest makespan.
+
+\textbf{AND-OR trees.} OR: choose one. AND: do all. Solution = subtree. Leaves are SOLVED (primitive) or LIVE.
+
+\textbf{AO*.} $cost(o)=\sum(cost(c)+edge)$, $cost(n)=\min_o cost(o)$.
+\begin{itemize}
+\item \emph{Forward:} follow the marks to the live nodes $U$, expand one.
+\item \emph{Backward:} from the deepest changed node up: new cost, new mark, SOLVED if all marked children are solved. If changed, go on to all parents.
+\item \emph{Stop:} root solved, or cost above Futility.
+\item \emph{Admissible} if $h$ never overestimates. Too high: quick, may be wrong (8, best is 7). Too low: more nodes (9 instead of 6), but optimal (70).
+\end{itemize}
+\textbf{Backward chaining.} Goal matches a conclusion $\to$ the conditions become goals (AND). Several rules or facts: OR. Empty goal set = success. Variables: ``for all'' in rules, ``there exists'' in goals. Prolog: depth first, left to right.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item expanding the node with the lowest $h$ instead of following the marks;
+\item forgetting one edge cost for each child of an AND arc;
+\item removing deleted facts from a proposition layer;
+\item calling propositions mutex when only some pairs of producers are mutex.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} A, B and C are on the table. Goal: $\{on(A,B),\,on(B,C)\}$. Two arms. Give a plan of smallest makespan (a) if lifting a block deletes clear, (b) if it does not.
+\item \textbf{(Easy)} You want to go from your home in a village to a hotel in a city 900 km away. The nearest railway station is 30 km away, and the hotel is 1 km from the city's station. Use the table in 9.2, with a train for the largest difference. In which order are the actions \emph{chosen}, and in which order are they \emph{done}?
+\item \textbf{(Easy)} In an AND-OR tree, every edge costs 2. $G$ has two options: $A$ alone, or $B$ and $C$. The estimates are $h(A)=15$, $h(B)=5$, $h(C)=6$. Give the cost of both options. Which nodes are live?
+\item \textbf{(Medium)} Take the start state of 9.3 (A on B, C on the table). For each pair in $A_1$, say if it is mutex, and why: (a) pickup(C) and unstack(A, B); (b) unstack(A, B) and the no-op for on(A, B); (c) unstack(A, B) and the no-op for clear(A); (d) pickup(C) and the no-op for on(A, B).
+\item \textbf{(Medium)} In the same graph, are these pairs mutex in $P_1$? Use the definition. (a) holding(A) and clear(B); (b) holding(C) and clear(B); (c) holding(A) and ontable(C).
+\item \textbf{(Medium)} Every edge costs 2. $S$: $(A,B)$ or $C$. $A$: $p$ or $D$. $B$: $(q,r)$. $C$: $(E,F)$. $D$: $r$. $E$: $q$. $F$: $p$. Estimates: $S$ 12, $A$ 4, $B$ 3, $C$ 11, $D$ 3, $E$ 3, $F$ 5. Primitive nodes have costs: $p$ 5, $q$ 1, $r$ 2. Run AO*. Expand the live node with the \emph{highest} cost first; for ties, the first in alphabetical order.
+\item \textbf{(Medium)} In question 6, change $h(C)$ to 30. What does AO* return now? Explain.
+\item \textbf{(Exam)} Start: A on B, C on the table. Goal: $\{on(C,A),\,ontable(A)\}$. (a) In which layer are both goals present and not mutex for the first time? (b) Give the plan. (c) Both on(C, A) and ontable(A) are already in $P_2$. Why is there no plan of two steps?
+\item \textbf{(Exam)} Rule 1: if cheap(?x) and useful(?x), then goodGift(?x). Rule 2: if rare(?x), then goodGift(?x). Facts: cheap(cup), cheap(pen), useful(pen), rare(coin). (a) Show the goal sets of backward chaining for goodGift(?z), until the first answer. (b) What are \emph{all} the answers, in order?
+\item \textbf{(Exam)} True or false? Give a reason. (a) If all goals are in $P_i$ and no two are mutex, there is a plan with $i$ steps. (b) If $p$ is deleted by every real action in $A_i$, then $p$ is not in $P_i$. (c) With $h(n)=0$ everywhere, AO* returns an optimal solution. (d) In AO*, a node can lose its mark as part of the best solution after a \emph{different} node is expanded. (e) Graphplan always finds the plan with the fewest actions.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all plans, layers and traces by running code.
+
+\textbf{1.} (a) \textbf{3 steps:} pickup(1, A) and pickup(2, B); stack(2, B, C); stack(1, A, B). A must wait, because B is not clear while it is held. (b) \textbf{2 steps:} pickup(1, A) and pickup(2, B); stack(1, A, B) and stack(2, B, C).
+
+\textbf{2.} \emph{Chosen:} first the \textbf{train} (900 km, the largest difference). Then its precondition, being at the station: \textbf{bus, car or taxi} for 30 km. Then the last 1 km: \textbf{walk}, for example. \emph{Done:} bus, train, walk. (If you see 30 km as the next largest difference, you get the same order of choosing.)
+
+\textbf{3.} Option $A$: $15+2=17$. Option $(B,C)$: $5+6+2+2=15$. The second is marked, so the live nodes on the marked path are \textbf{$B$ and $C$}. The cost of $G$ is 15.
+
+\textbf{4.} (a) \textbf{Mutex}, condition 4: both need AE and delete it. (b) \textbf{Mutex}, condition 2: unstack deletes on(A, B), and the no-op adds it. (Also condition 3.) (c) \textbf{Not mutex.} unstack(A, B) does not delete clear(A). They need clear(A) both, but nobody uses it up. (d) \textbf{Not mutex.} pickup(C) has nothing to do with on(A, B).
+
+\textbf{5.} (a) \textbf{Not mutex.} One action, unstack(A, B), produces both. (b) \textbf{Mutex.} The only producer of holding(C) is pickup(C), and the only producer of clear(B) is unstack(A, B). They are mutex. (c) \textbf{Not mutex.} unstack(A, B) and the no-op for ontable(C) produce them, and these two actions are not mutex.
+
+\textbf{6.}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clYcccl@{}}\toprule
+& \textbf{Expand} & \textbf{New costs below} $S$ & $\mathbf{(A,B)}$ & $\mathbf{C}$ & \textbf{Cost of} $S$ & \textbf{Live nodes next}\\\midrule
+1 & $S$ & -- & \textbf{11} & 13 & 11 & $A$, $B$\\
+2 & $A$ & $A$: 4 $\to$ 5 & \textbf{12} & 13 & 12 & $B$, $D$\\
+3 & $B$ & $B$: 3 $\to$ 7 \textbf{solved} & 16 & \textbf{13} & 13 & $C$\\
+4 & $C$ & $C$: 11 $\to$ 12 & 16 & \textbf{14} & 14 & $E$, $F$\\
+5 & $F$ & $F$: 5 $\to$ 7 \textbf{solved}, $C$: 12 $\to$ 14 & 16 & \textbf{16} & 16 & $E$\\
+6 & $E$ & $E$: 3 \textbf{solved}, $C$: 14 \textbf{solved} & 16 & \textbf{16} & 16, \textbf{solved} & --\\
+\bottomrule\end{tabularx}\end{center}
+The root is solved with cost \textbf{16}, using $C\to(E,F)$, $E\to q$, $F\to p$. This is optimal: the other option really costs 17. $D$ was never expanded. At the last step both options show 16. The left one is only an \emph{estimate}, since $D$ is not solved.
+
+\textbf{7.} It returns \textbf{17}, through $(A,B)$. The option $C$ now looks like $30+2=32$, so it is never marked, and $C$ is never expanded. The true cost of $C$ is 14, so 30 is an \emph{overestimate}. The condition for optimality is broken.
+
+\textbf{8.} (a) \textbf{$P_4$.} (b) \textbf{unstack(A, B), putdown(A), pickup(C), stack(C, A).} (c) They are \textbf{mutex} in $P_2$. ontable(A) in $P_2$ comes from putdown(A), which needs holding(A). on(C, A) comes from stack(C, A), which needs holding(C). holding(A) and holding(C) are mutex in $P_1$, so the two actions are mutex by condition 1 (competing needs). There are no other producers.
+
+\textbf{9.} (a) Pop the first goal each time:
+\begin{center}\small
+\begin{tabular}{@{}cll@{}}\toprule
+& \textbf{Goal set} & \textbf{Substitution}\\\midrule
+1 & \{goodGift(?z)\} & \\
+2 & \{cheap(?z), useful(?z)\} & rule 1\\
+3 & \{useful(cup)\} & ?z = cup: \textbf{fail}, backtrack\\
+4 & \{useful(pen)\} & ?z = pen\\
+5 & \{\} & \textbf{success, ?z = pen}\\\bottomrule
+\end{tabular}\end{center}
+(b) \textbf{pen, then coin}. After pen, rule 1 has nothing left, and rule 2 gives coin.
+
+\textbf{10.} (a) \textbf{False.} Mutexes check only pairs. The backward search may still fail (see the box in 9.3).
+
+(b) \textbf{False.} If $p$ is in $P_{i-1}$, its no-op puts it into $P_i$.
+
+(c) \textbf{True,} if costs are not negative. Zero never overestimates.
+
+(d) \textbf{True.} The mark moves when another option becomes cheaper, or this one becomes dearer. In run 2 the mark at $S$ moves several times. In run 1, the mark at $C$ moves after $J$ is expanded.
+
+(e) \textbf{False.} It finds the smallest number of \emph{time steps}. A step may contain several actions.
+
+\end{document}

@@ -1,0 +1,814 @@
+% AI: Search Methods for Problem Solving -- Week 10 notes
+% Compile with: pdflatex Week_10_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,calc,arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 10}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 10: Rule-Based Systems and the Rete Algorithm\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All four lectures have transcripts, and one slide file covers the whole week.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+10.1 Rule based expert systems & Rule Based Expert Systems & 1--18\\
+10.2 Match, resolve, execute & Match-Resolve-Execute & 19--30\\
+10.3 The Rete algorithm & The Rete Algorithm & 31--46\\
+10.4 Rete net: examples & Rete Net \_ Examples & 47--63\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{22} is slide 22 of \textit{Week 10.pptx}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{Short names.} WM = working memory, WME = working memory element, LHS and RHS = left and right hand side of a rule.
+
+\textbf{If time is short,} study how to find a conflict set (10.2), the four resolution strategies (10.2), and where tokens rest in a Rete network (10.4).
+
+\newpage
+\section{Lecture 10.1: Rule based expert systems}
+\begin{idea}
+What is inside \fn{MoveGen}? A collection of \textbf{rules}. Each rule says: if you see this \emph{pattern} in the state, you may do this \emph{action}. The programmer writes only the rules. A general program, the \textbf{inference engine}, decides which rule to use, and when. \src{1--18}
+\end{idea}
+\textbf{Link to earlier weeks.} Planning (Week 8) also described moves by patterns: preconditions and effects. Backward chaining (Week 9) went from goals to facts. Here we go \emph{forwards}, from facts to actions: \textbf{forward chaining}.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Rule, or production & If pattern, then action & Name, patterns (LHS), actions (RHS) \src{6}\\
+Working memory & What is true now & A set of records; models \emph{short-term} memory \src{6, 12}\\
+WME & One record & A class name with attribute--value pairs \src{11}\\
+Time stamp & When it was added & A number that only goes up \src{12}\\
+Rule base & What the expert knows & Models \emph{long-term} memory \src{6}\\
+Inference engine & The part that runs the rules & Repeats match, resolve, execute \src{7--9}\\
+Declarative & Say \emph{what}, not \emph{when} & No order of execution is given \src{5}\\
+Expert system & A program with an expert's knowledge as rules & For example R1 (XCON), which configured VAX computers \src{10, 14}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{The cycle}
+\src{7--9}
+\begin{center}
+\begin{tikzpicture}[b/.style={draw=ink,thick,fill=soft,rounded corners=3pt,minimum height=.85cm,inner xsep=9pt,font=\small},m/.style={draw=black!50,fill=white,minimum height=.7cm,inner xsep=7pt,font=\small},e/.style={-Latex,thick}]
+\node[m] (r) at (-1,1.3){Rules};\node[m] (w) at (-1,-1.3){Working memory};
+\node[b] (a) at (2.2,0){Match};\node[b] (c) at (6.6,0){Resolve};\node[b] (x) at (10.8,0){Execute};
+\draw[e] (r)--(a);\draw[e] (w)--(a);\draw[e] (a)--node[above,font=\footnotesize]{conflict set}(c);\draw[e] (c)--node[above,font=\footnotesize]{one rule + data}(x);\draw[e] (x.south) |- node[pos=.75,above,font=\footnotesize]{changes} (w.east);
+\end{tikzpicture}\end{center}
+\begin{enumerate}
+\item \textbf{Match:} compare all rules with all WMEs. The result is the \textbf{conflict set}: every rule that fits, together with the WMEs that it fits.
+\item \textbf{Resolve:} choose \emph{one} of them. This choice is the search strategy.
+\item \textbf{Execute (fire):} do its actions. They change the working memory. Then start again.
+\end{enumerate}
+\textbf{Match is the expensive part} \src{T 12:50}. With 100 rules of 5 patterns each, and 10\,000 WMEs, one cycle compares $500\times10\,000=5$ million pairs.
+
+\Needspace{7\baselineskip}
+\subsection{The language OPS5: working memory}
+\src{10--12} OPS5 (Charles Forgy, CMU, 1970s) was the first rule-based language. It is Turing complete.
+\Needspace{6\baselineskip}
+\begin{lstlisting}[language={}]
+1. (next ^rank 1)
+2. (totalMarks ^student Sangeeta ^marks 97 ^rank nil)
+3. (totalMarks ^student Suresh   ^marks 63 ^rank nil)
+4. (totalMarks ^student Akshai   ^marks 92 ^rank nil)
+\end{lstlisting}
+First the class name, then attributes, each marked by \texttt{\^{}}. \textbf{The order of the attributes does not matter.} An attribute without a value is \texttt{nil}.
+
+\Needspace{7\baselineskip}
+\subsection{Rules: the left hand side}
+\src{13, 15}
+\Needspace{9\baselineskip}
+\begin{lstlisting}[language={}]
+(p ranking
+   (next ^rank <r>)
+   (totalMarks ^student <s> ^marks <m> ^rank nil)
+  -(totalMarks ^marks > <m> ^rank nil)
+-->
+   (modify 1 ^rank (<r> + 1))
+   (modify 2 ^rank <r>))
+\end{lstlisting}
+\textbf{In words:} the next rank is $r$; some student has marks $m$ and no rank; and \emph{nobody} without a rank has more marks. Then give this student rank $r$, and increase the next rank.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}llY@{}}\toprule
+In a pattern & \textbf{Example} & \textbf{Meaning}\\\midrule
+Constant & \texttt{\^{}rank nil} & exactly this value\\
+Variable & \texttt{<m>} & any value; the \emph{same} value everywhere in the rule\\
+Test & \texttt{> 59}, \texttt{<> 3}, \texttt{<=> 3} & greater; not equal; same type\\
+AND of tests & \texttt{\{> 3.0 < 3.5\}} & all must hold\\
+OR of values & \texttt{<{}<Monday Friday>{}>} & one of them\\
+Negative pattern & \texttt{-(\dots)} & \emph{no} WME may match it\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Rules: the right hand side}
+\src{16--17} \textbf{make} adds a WME. \textbf{remove} deletes one. \textbf{modify $n$} changes the WME that matched pattern $n$. It is a remove followed by a make, so \textbf{the changed WME gets a new time stamp}. There are also read, write, load and halt.
+
+\textbf{All actions happen at the same time} \src{16, T 31:48}. In \emph{ranking}, the first action raises the rank to $r+1$. The student still gets $r$, because the value of \texttt{<r>} comes from the \emph{match}. This is different from a normal program, where the order of the two lines would matter.
+
+\textbf{Trace} \added, by code, for the four WMEs above:
+\begin{center}\small
+\begin{tabular}{@{}cllll@{}}\toprule
+\textbf{Cycle} & \textbf{Fires with} & \textbf{Student} & \textbf{Removed} & \textbf{Added}\\\midrule
+1 & 1, 2 & Sangeeta, rank 1 & 1, 2 & 5: next = 2; \ 6: Sangeeta\\
+2 & 5, 4 & Akshai, rank 2 & 5, 4 & 7: next = 3; \ 8: Akshai\\
+3 & 7, 3 & Suresh, rank 3 & 7, 3 & 9: next = 4; \ 10: Suresh\\\bottomrule
+\end{tabular}\end{center}
+Then nobody has rank nil. The rule does not match any more, and the engine stops.
+
+\Needspace{7\baselineskip}
+\subsection{Sorting with one rule}
+\src{18}
+\Needspace{8\baselineskip}
+\begin{lstlisting}[language={}]
+(p swapSort
+   (array ^index <i> ^value <X>)
+   (array ^index {<j> > <i>} ^value {<Y> < <X>})
+-->
+   (modify 1 ^value <Y>)
+   (modify 2 ^value <X>))
+\end{lstlisting}
+If a later place has a smaller value, swap the two. Repeat until no pair is out of order.
+
+\textbf{Why does it stop?} \added{} Count the pairs in the wrong order. Swapping such a pair always makes this number smaller. It cannot go below 0. When it is 0, the array is sorted and the rule does not match.
+
+It is not efficient \src{T 35:18}. The point is how little you must write.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Reading the actions one after another. The variables keep their values from the match.
+\item Forgetting that \emph{modify 2} means pattern 2, and not time stamp 2.
+\item Listing all attributes in a pattern. Name only those that you want to test.
+\end{itemize}
+
+\newpage
+\section{Lecture 10.2: Match, resolve, execute}
+\begin{idea}
+The \textbf{conflict set} holds all rule instances that match. The \textbf{conflict resolution strategy} chooses one. The strategy decides how the system thinks: general or special rules first, old or new facts first. \src{19--30}
+\end{idea}
+\textbf{Link to the previous lecture.} It looks closer at two steps of the cycle: match and resolve.
+
+\Needspace{7\baselineskip}
+\subsection{When does a rule match?}
+\src{20--21} Every positive pattern needs a matching WME, and no WME may match a negative pattern. A pattern matches a WME if
+\begin{itemize}
+\item the class names are the same, and
+\item every attribute \emph{in the pattern} fits the value in the WME. Attributes that the pattern does not mention are ignored.
+\end{itemize}
+Variables occur only in rules. A WME has only constants. \src{T 00:15}
+
+\Needspace{7\baselineskip}
+\subsection{Trace: finding a conflict set}
+\src{22} The rules are swapSort and ranking. The working memory:
+\begin{center}\small
+\begin{tabular}{@{}ll@{\hskip 1cm}ll@{}}\toprule
+1 & array, index 1, value 7 & 5 & next, rank 2\\
+2 & array, index 2, value 9 & 6 & Rashmi, marks 89, rank 1\\
+3 & array, index 3, value 3 & 7 & Eva, marks 79, rank nil\\
+4 & array, index 4, value 8 & 8 & Anil, marks 79, rank nil\\
+& & 9 & Salil, marks 69, rank nil\\\bottomrule
+\end{tabular}\end{center}
+\textbf{swapSort:} pairs where the later value is smaller. $7>3$, $9>3$, $9>8$. \textbf{ranking:} 5 with a student who has no rank, and nobody without a rank has more marks. Eva and Anil fit. Salil does not (79 is more). Rashmi does not (she has a rank).
+\[\{\langle swapSort\ 1\ 3\rangle,\ \langle swapSort\ 2\ 3\rangle,\ \langle swapSort\ 2\ 4\rangle,\ \langle ranking\ 5\ 7\rangle,\ \langle ranking\ 5\ 8\rangle\}\]
+One rule can be in the conflict set several times, with different data.
+
+\textbf{What happens with the tie?} \added{} Eva and Anil have the same marks, but they do not get the same rank. The one who is chosen first gets 2, and the other gets 3.
+
+\Needspace{17\baselineskip}
+\Needspace{7\baselineskip}
+\subsection{Conflict resolution strategies}
+\src{25--30}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Strategy & \textbf{Rule} & \textbf{Why}\\\midrule
+Refractoriness & An instance fires only \emph{once} with the same WMEs & Else a rule that changes nothing would fire for ever. The name comes from neurons, which rest after firing\\
+Lexical order & The rule written \emph{first}; then the earliest data & The user controls the order. Prolog does this, so it is not purely declarative\\
+Specificity & The rule with the \emph{most tests} & A more special rule fits the situation better. Good for \textbf{default reasoning}\\
+Recency & The instance with the \emph{newest} WME (highest time stamp) & Follows a ``chain of thought''\\
+MEA & \emph{Recency on the first pattern}, then \emph{specificity} on the rest & The first pattern is the \emph{context}, or subgoal. As in means ends analysis (9.2)\\\bottomrule
+\end{tabularx}\end{center}
+Refractoriness is used \emph{together} with one of the others \added.
+
+\textbf{Example} \added, for the conflict set above. \emph{Lexical order:} $\langle swapSort\ 1\ 3\rangle$. \emph{Recency:} $\langle ranking\ 5\ 8\rangle$, since 8 is the newest. \emph{Specificity:} ranking, which has more tests.
+
+\textbf{Point to ponder} \src{23}: could many rules fire in parallel? \textbf{My answer} \added: only if they do not disturb each other. $\langle swapSort\ 1\ 3\rangle$ and $\langle ranking\ 5\ 7\rangle$ use different WMEs, so they can. $\langle swapSort\ 1\ 3\rangle$ and $\langle swapSort\ 2\ 3\rangle$ both change WME 3, so they cannot. $\langle ranking\ 5\ 7\rangle$ and $\langle ranking\ 5\ 8\rangle$ would give two students the same rank.
+
+\Needspace{7\baselineskip}
+\subsection{Default reasoning}
+\src{27--28} A \textbf{default rule} is general. It should fire only if nothing better is known. In bridge: ``pass, unless you have something to say.'' With \emph{specificity}, the special rule wins whenever both match. The special rule has all patterns of the default rule, and more.
+
+\textbf{Exercise: birds fly, but penguins do not} \src{28}. The first idea is
+\Needspace{6\baselineskip}
+\begin{lstlisting}[language={}]
+(p birds-fly        (bird ^name <x>)
+   --> (make (can ^who <x> ^fly yes)))
+(p penguins-do-not  (bird ^name <x> ^kind penguin)
+   --> (make (can ^who <x> ^fly no)))
+\end{lstlisting}
+\textbf{This is not enough} \added. For a penguin, specificity fires \emph{penguins-do-not} first. But then \emph{birds-fly} is still in the conflict set, and it fires \emph{next}. The penguin can fly and cannot fly. I saw this when I ran the rules. Specificity only decides who is \emph{first}. So let the first rule remove the question:
+\Needspace{6\baselineskip}
+\begin{lstlisting}[language={}]
+(p birds-fly        (ask-fly ^who <x>) (bird ^name <x>)
+   --> (make (can ^who <x> ^fly yes)) (remove 1))
+(p penguins-do-not  (ask-fly ^who <x>) (bird ^name <x> ^kind penguin)
+   --> (make (can ^who <x> ^fly no)) (remove 1))
+\end{lstlisting}
+Now only one rule fires for each bird. The bridge rules use the same trick: both change \emph{turn-to-bid}.
+\begin{warn}{The bridge rule checks too little \texorpdfstring{\added}{[Added]}}
+Slide 28 wants to say ``bid 1NT if \emph{no one else} has bid''. The pattern is \texttt{-(bid \^{}player \{<y> <> <x>\} \^{}round 1)}. But \texttt{<y>} already has a value: it is the \emph{next} player, from pattern 2. So the rule checks only that player. If the player \emph{before} has bid, the rule still matches; I tested this. Correct is \texttt{-(bid \^{}player <> <x> \^{}round 1)}.
+\end{warn}
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+A small engine with brute force match. In a pattern, \texttt{"?m"} is a variable, and a function is a test. Resolution is by lexical order.
+\begin{lstlisting}
+def fits(pattern, wme, env):            # returns the new bindings, or None
+    env = dict(env)
+    for attr, tests in pattern.items():
+        value = wme.get(attr, "nil")
+        for t in tests if isinstance(tests, tuple) else (tests,):
+            if callable(t):
+                ok = t(value, env)
+            elif isinstance(t, str) and t[0] == "?":
+                ok = env.setdefault(t, value) == value
+            else:
+                ok = t == value
+            if not ok:
+                return None
+    return env
+
+def match(rules, wm):                   # the conflict set, in lexical order
+    result = []
+    def extend(rule, k, env, used):
+        name, patterns, action = rule
+        if k == len(patterns):
+            result.append((name, used, env, action))
+        elif patterns[k][0] == "not":
+            if all(fits(patterns[k][1], w, env) is None for w in wm.values()):
+                extend(rule, k + 1, env, used)
+        else:
+            for stamp in sorted(wm):
+                new = fits(patterns[k][1], wm[stamp], env)
+                if new is not None:
+                    extend(rule, k + 1, new, used + (stamp,))
+    for rule in rules:
+        extend(rule, 0, {}, ())
+    return result
+
+def run(rules, wmes):
+    wm = {i: w for i, w in enumerate(wmes, 1)}
+    clock, fired = len(wmes), []
+    while True:
+        conflict = [c for c in match(rules, wm) if c[:2] not in fired]
+        if not conflict:
+            return fired, wm
+        name, used, env, action = conflict[0]
+        fired.append((name, used))
+        for number, changes in action(env):     # each action is a modify
+            old = wm.pop(used[number - 1])
+            clock += 1
+            wm[clock] = {**old, **changes}
+
+ranking = ("ranking",
+    [("yes", {"class": "next", "rank": "?r"}),
+     ("yes", {"class": "totalMarks", "marks": "?m", "rank": "nil"}),
+     ("not", {"class": "totalMarks", "marks": lambda v, e: v > e["?m"],
+              "rank": "nil"})],
+    lambda e: [(1, {"rank": e["?r"] + 1}), (2, {"rank": e["?r"]})])
+swap_sort = ("swapSort",
+    [("yes", {"class": "array", "index": "?i", "value": "?X"}),
+     ("yes", {"class": "array", "index": ("?j", lambda v, e: v > e["?i"]),
+              "value": ("?Y", lambda v, e: v < e["?X"])})],
+    lambda e: [(1, {"value": e["?Y"]}), (2, {"value": e["?X"]})])
+
+wm = [{"class": "array", "index": i, "value": v}
+      for i, v in enumerate([7, 9, 3, 8], 1)]
+wm.append({"class": "next", "rank": 2})
+for s, m, r in [("Rashmi", 89, 1), ("Eva", 79, "nil"),
+                ("Anil", 79, "nil"), ("Salil", 69, "nil")]:
+    wm.append({"class": "totalMarks", "student": s, "marks": m, "rank": r})
+print([c[:2] for c in match([swap_sort, ranking], dict(enumerate(wm, 1)))])
+print(run([swap_sort, ranking], wm)[0])
+\end{lstlisting}
+The first line prints the conflict set above. The second prints the six rules that fire: three swaps, and then three ranks.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Listing a rule only once in the conflict set. Each combination of WMEs is a separate instance.
+\item Ignoring the negative pattern.
+\item Measuring recency by the \emph{sum} of the time stamps. It is the \emph{newest} one that counts.
+\item Using specificity on the first pattern in MEA. The first pattern uses recency.
+\end{itemize}
+
+\newpage
+\section{Lecture 10.3: The Rete algorithm}
+\begin{idea}
+After one rule fires, almost nothing has changed. So why match everything again? \textbf{Rete} compiles the rules into a network that \emph{remembers} partial matches. You put in the \emph{changes} of the working memory, and get out the \emph{changes} of the conflict set. \src{31--46}
+\end{idea}
+\textbf{Link to the previous lecture.} It makes the expensive step, match, fast.
+
+\Needspace{7\baselineskip}
+\subsection{Two kinds of saving}
+\src{36--38}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{Within a cycle} (intra-cycle) & \textbf{Between cycles} (inter-cycle)\\\midrule
+What repeats & Many rules contain the \emph{same pattern}. All grading rules begin with (student \dots) & Most matches are the same as in the last cycle\\
+Example & Say 5 grades in 5 subjects: 25 rules, with one common pattern & 300 students, 1200 courses, 1200 instances. One fires. The other 1199 still match\\
+What Rete does & Common tests are done \emph{once}, in shared nodes & Each WME is tested \emph{once}, when it is added. Results stay in the network\\\bottomrule
+\end{tabularx}\end{center}
+\src{39} \textbf{Brute force:} rules + WM $\to$ conflict set. \textbf{Rete:} \emph{changes} in WM $\to$ \emph{changes} in the conflict set. The rules are inside the network.
+
+\textbf{In business} \src{33--35}: Rete is used in ``business rule management systems''. When one router raises an alarm, the network does not process all old alarms again. Hours became seconds.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Token & A change of the WM & $\langle+WME\rangle$ for make, $\langle-WME\rangle$ for remove \src{41}\\
+Discrimination tree & Tests that sort things into branches & Like a binary search tree; the \emph{top half} of the network \src{40}\\
+Alpha node & Tests \emph{one} WME, and is where it is kept & The alpha nodes together \emph{are} the working memory \src{41, 43}\\
+Beta node & \emph{Joins} tokens from different branches & One or more parents; shared variables must have the same value \src{44}\\
+Rule node & Where a rule is attached & A beta node; a token combination here is an instance in the conflict set \src{44--45}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{How a token travels}
+\src{41--45}
+\begin{enumerate}
+\item It enters at the top. The \textbf{first test is on the class name}.
+\item It goes down each branch whose test it passes. The other tests look at attribute values.
+\item If it passes no further test, it is \textbf{stuck} at that node. No rule can use it there.
+\item If it reaches the end of a branch, it \textbf{waits} there for partners.
+\item A beta node joins tokens whose shared variables agree, for example the same block \texttt{<x>}.
+\item When all patterns of a rule are joined, a new instance goes into the conflict set.
+\end{enumerate}
+A \textbf{negative token} takes the same way. It removes the WME, and all instances that used it.
+
+\textbf{The design rule} \src{41}: put tests that many patterns share \emph{high} in the tree.
+
+\textbf{Default rules in the network} \src{45--46}. If rule 1 needs everything that rule 2 needs, and more, then rule 2 sits \emph{above} rule 1 on the same path. Rule 2 is the default version of rule 1.
+\begin{warn}{Small points about the slides \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Slide 37:} the courses have student number \textbf{3}01835, but Sneha's roll number is \textbf{2}01835. As written, the rule matches nothing for Sneha. Slide 36 has the right number.
+\item \textbf{T 13:07:} ``300 students, 1200 courses, 5 courses each''. It must be \textbf{4} each: $300\times4=1200$. He uses 4 a few lines later.
+\end{itemize}
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Thinking that WMEs are tested again in each cycle. Each is tested once.
+\item Mixing up alpha and beta. Alpha tests one WME. Beta compares \emph{several}.
+\item Thinking that Rete changes \emph{which} rule fires. It gives the same conflict set as brute force, only faster.
+\end{itemize}
+
+\newpage
+\section{Lecture 10.4: Rete net, examples}
+\begin{idea}
+Four rules about pyramids, cylinders, wands and domes become one network. Fourteen WMEs go in, and each finds its place. Two rules match. \src{47--63}
+\end{idea}
+\textbf{Link to the previous lecture.} It is a full example of the network.
+
+\Needspace{7\baselineskip}
+\subsection{The rules}
+\src{47--48} Each rule has four patterns for the same block \texttt{<x>}. The first is always (block \^{}name \texttt{<x>}).
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\toprule
+\textbf{Rule} & \textbf{base} & \textbf{side} & \textbf{top}\\\midrule
+greenPyramid & square, area $>1$ & angle $<90$, plane, green & point\\
+cylinder & circle, area $>1$ & angle 90, curved & flat\\
+wand & circle, area 1 & angle $<90$, curved, black & point\\
+dome & circle, area $>1$ & angle 90, curved & spherical\\\bottomrule
+\end{tabular}\end{center}
+The action makes a new WME, such as (class \^{}block \texttt{<x>} \^{}type dome).
+
+\Needspace{7\baselineskip}
+\subsection{The network and the 14 tokens}
+\src{49, 51, 54}
+\begin{center}\footnotesize
+\begin{tabular}{@{}rl@{\hskip .7cm}rl@{}}\toprule
+1--4 & block, name 1, 2, 3, 4 & 9 & side, block 1, angle 80, curved, black\\
+5 & base, block 1, circle, area 1 & 10 & side, block 2, angle 60, plane, green\\
+6 & base, block 2, square, area 20 & 11 & side, block 3, angle 90, curved\\
+7 & base, block 3, circle, area 10 & 12 & side, block 4, angle 50, curved\\
+8 & base, block 4, area 15 (no shape) & 13, 14 & top, block 1 and block 2, point\\\bottomrule
+\end{tabular}\end{center}
+\begin{center}\begin{tikzpicture}[scale=1,transform shape,a/.style={draw=ink,fill=white,minimum width=1.2999999999999998cm,minimum height=.74cm,outer sep=0pt,inner sep=1pt,align=center,font=\scriptsize},b/.style={draw=goalc,thick,fill=goalc!12,ellipse,minimum width=.85cm,minimum height=.5cm,inner sep=0pt,font=\scriptsize},t/.style={circle,fill=black,text=white,inner sep=0pt,minimum size=.36cm,font=\tiny\bfseries},r/.style={font=\scriptsize\bfseries,text=goalc}]
+\node[a] (in) at (6.75,0.00) {token in};
+\node[a] (B) at (1.50,-1.24) {class\\= base};
+\node[a] (S) at (6.00,-1.24) {class\\= side};
+\node[a] (K) at (9.00,-1.24) {class\\= block};
+\node[a] (T) at (12.00,-1.24) {class\\= top};
+\node[a] (B1) at (0.75,-2.49) {area\\$>1$};
+\node[a] (B2) at (3.00,-2.49) {area\\$=1$};
+\node[a] (S1) at (5.25,-2.49) {angle\\$<90$};
+\node[a] (S2) at (7.50,-2.49) {angle\\$=90$};
+\node[a] (T1) at (10.50,-2.49) {surface\\= point};
+\node[a] (T1x) at (10.50,-3.73) {block\\$=x$};
+\node[a] (T2) at (12.00,-2.49) {surface\\= spherical};
+\node[a] (T2x) at (12.00,-3.73) {block\\$=x$};
+\node[a] (T3) at (13.50,-2.49) {surface\\= flat};
+\node[a] (T3x) at (13.50,-3.73) {block\\$=x$};
+\node[a] (Kx) at (9.00,-3.73) {name\\$=x$};
+\node[a] (B11) at (0.00,-3.73) {shape\\= square};
+\node[a] (B11x) at (0.00,-4.97) {block\\$=x$};
+\node[a] (B12) at (1.50,-3.73) {shape\\= circle};
+\node[a] (B12x) at (1.50,-4.97) {block\\$=x$};
+\node[a] (B21) at (3.00,-3.73) {shape\\= circle};
+\node[a] (B21x) at (3.00,-4.97) {block\\$=x$};
+\node[a] (S11) at (4.50,-3.73) {surface\\= curved};
+\node[a] (S12) at (6.00,-3.73) {surface\\= plane};
+\node[a] (S21) at (7.50,-3.73) {surface\\= curved};
+\node[a] (S11c) at (4.50,-4.97) {color\\= black};
+\node[a] (S12c) at (6.00,-4.97) {color\\= green};
+\node[a] (S21x) at (7.50,-4.97) {block\\$=x$};
+\node[a] (S11x) at (4.50,-6.21) {block\\$=x$};
+\node[a] (S12x) at (6.00,-6.21) {block\\$=x$};
+\node[b] (j1) at (9.00,-6.21) {$x$};
+\node[b] (j2) at (10.80,-6.21) {$x$};
+\node[b] (j3) at (12.60,-6.21) {$x$};
+\node[b] (j4) at (7.50,-7.46) {$x$};
+\node[b] (g) at (1.50,-8.93) {$x$};
+\node[r,below=1pt of g] {greenPyramid};
+\node[b] (w) at (4.50,-8.93) {$x$};
+\node[r,below=1pt of w] {wand};
+\node[b] (d) at (7.80,-8.93) {$x$};
+\node[r,below=1pt of d] {dome};
+\node[b] (c) at (11.10,-8.93) {$x$};
+\node[r,below=1pt of c] {cylinder};
+\draw[-Latex,black!70] (in.south)--(B.north);
+\draw[-Latex,black!70] (in.south)--(S.north);
+\draw[-Latex,black!70] (in.south)--(K.north);
+\draw[-Latex,black!70] (in.south)--(T.north);
+\draw[-Latex,black!70] (B.south)--(B1.north);
+\draw[-Latex,black!70] (B.south)--(B2.north);
+\draw[-Latex,black!70] (S.south)--(S1.north);
+\draw[-Latex,black!70] (S.south)--(S2.north);
+\draw[-Latex,black!70] (T.south)--(T1.north);
+\draw[-Latex,black!70] (T1.south)--(T1x.north);
+\draw[-Latex,black!70] (T.south)--(T2.north);
+\draw[-Latex,black!70] (T2.south)--(T2x.north);
+\draw[-Latex,black!70] (T.south)--(T3.north);
+\draw[-Latex,black!70] (T3.south)--(T3x.north);
+\draw[-Latex,black!70] (K.south)--(Kx.north);
+\draw[-Latex,black!70] (B1.south)--(B11.north);
+\draw[-Latex,black!70] (B11.south)--(B11x.north);
+\draw[-Latex,black!70] (B1.south)--(B12.north);
+\draw[-Latex,black!70] (B12.south)--(B12x.north);
+\draw[-Latex,black!70] (B2.south)--(B21.north);
+\draw[-Latex,black!70] (B21.south)--(B21x.north);
+\draw[-Latex,black!70] (S1.south)--(S11.north);
+\draw[-Latex,black!70] (S1.south)--(S12.north);
+\draw[-Latex,black!70] (S2.south)--(S21.north);
+\draw[-Latex,black!70] (S11.south)--(S11c.north);
+\draw[-Latex,black!70] (S12.south)--(S12c.north);
+\draw[-Latex,black!70] (S21.south)--(S21x.north);
+\draw[-Latex,black!70] (S11c.south)--(S11x.north);
+\draw[-Latex,black!70] (S12c.south)--(S12x.north);
+\draw[-Latex,dashed,black!55] (Kx.south)--(j1);
+\draw[-Latex,dashed,black!55] (T1x.south)--(j1);
+\draw[-Latex,dashed,black!55] (Kx.south)--(j2);
+\draw[-Latex,dashed,black!55] (T2x.south)--(j2);
+\draw[-Latex,dashed,black!55] (Kx.south)--(j3);
+\draw[-Latex,dashed,black!55] (T3x.south)--(j3);
+\draw[-Latex,dashed,black!55] (B12x.south)--(j4);
+\draw[-Latex,dashed,black!55] (S21x.south)--(j4);
+\draw[-Latex,dashed,black!55] (B11x.south)--(g);
+\draw[-Latex,dashed,black!55] (S12x.south)--(g);
+\draw[-Latex,dashed,black!55] (j1.south)--(g);
+\draw[-Latex,dashed,black!55] (B21x.south)--(w);
+\draw[-Latex,dashed,black!55] (S11x.south)--(w);
+\draw[-Latex,dashed,black!55] (j1.south)--(w);
+\draw[-Latex,dashed,black!55] (j4.south)--(d);
+\draw[-Latex,dashed,black!55] (j2.south)--(d);
+\draw[-Latex,dashed,black!55] (j4.south)--(c);
+\draw[-Latex,dashed,black!55] (j3.south)--(c);
+\node[t] at ($(Kx.south)+(-0.57,-.17)$) {1};
+\node[t] at ($(Kx.south)+(-0.19,-.17)$) {2};
+\node[t] at ($(Kx.south)+(0.19,-.17)$) {3};
+\node[t] at ($(Kx.south)+(0.57,-.17)$) {4};
+\node[t] at ($(B21x.south)+(0.00,-.17)$) {5};
+\node[t] at ($(B11x.south)+(0.00,-.17)$) {6};
+\node[t] at ($(B12x.south)+(0.00,-.17)$) {7};
+\node[t] at ($(B1.south)+(0.00,-.17)$) {8};
+\node[t] at ($(S11x.south)+(0.00,-.17)$) {9};
+\node[t] at ($(S12x.south)+(0.00,-.17)$) {10};
+\node[t] at ($(S21x.south)+(0.00,-.17)$) {11};
+\node[t] at ($(S11.south)+(0.00,-.17)$) {12};
+\node[t] at ($(T1x.south)+(-0.19,-.17)$) {13};
+\node[t] at ($(T1x.south)+(0.19,-.17)$) {14};
+\end{tikzpicture}\end{center}
+Boxes are alpha nodes, and dashed lines lead to beta nodes. Black circles are the tokens, at the place where they rest.
+
+\textbf{Follow token 6} \src{52}: class = base $\to$ area $>1$ (20 fits) $\to$ shape = square $\to$ block = \texttt{<x>}, so $x=2$. It waits. It is \emph{never} tested again.
+
+\textbf{Two tokens are stuck.} Token 8 has no shape, so it stays at ``area $>1$''. Token 12 has no colour, so it stays at ``surface = curved''. No rule can use them.
+
+\Needspace{7\baselineskip}
+\subsection{Exercises on this network}
+\src{53}
+\begin{itemize}
+\item \textbf{Which rules match?} \emph{greenPyramid} with 2, 6, 10, 14, and \emph{wand} with 1, 5, 9, 13. Block 3 has the right base and side for a dome or a cylinder, but it has \emph{no top}. Block 4 has two stuck tokens.
+\item \textbf{Which rule is selected?} \emph{greenPyramid}, with every strategy: it is written first (lexical order); it uses 14, the newest WME (recency); for MEA, its first pattern has time stamp 2, and the wand's has 1. Specificity gives a tie, with 14 tests each, so I use lexical order.
+\item \textbf{How many times will it fire?} \emph{Once}: refractoriness.
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Conflict resolution in Rete}
+\src{55}
+\begin{itemize}
+\item \textbf{Recency:} the instances that appear when a token goes in are all equally recent. Put them into one ``bucket''. The newest bucket comes first.
+\item \textbf{Specificity:} add the lengths of the paths of all tokens of an instance. A longer path means more tests. Keep a priority queue.
+\item \textbf{Refractoriness} comes for free. An instance is taken out of the conflict set when it fires, and nothing puts it back.
+\item \textbf{Negative patterns} need special treatment. They are not local: you must be sure that \emph{no} WME in the whole memory fits. \src{T 14:51}
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Exercise: train fares}
+\src{56} Read the rules from the network. Follow the lines \emph{upwards} from each rule node:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYYY@{}}\toprule
+Rule & \textbf{age} & \textbf{inst (type)} & \textbf{travelling to} & \textbf{awarded}\\\midrule
+fare-child & $<12$ and $\ge5$ & child & anywhere & --\\
+fare-student & $<25$ & student & school & --\\
+fare-games & -- & sportsman & games & --\\
+fare-Arjuna & -- & sportsman & anywhere & Arjuna\\\bottomrule
+\end{tabularx}\end{center}
+\Needspace{8\baselineskip}
+\begin{lstlisting}[language={}]
+(p fare-student
+   (age ^of <x> ^is < 25)
+   (inst ^person <x> ^type student)
+   (traveling ^person <x> ^to school)
+-->
+   (make (fare ^person <x> ^category student)))     ; RHS is my choice
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Geometrical shapes and inheritance}
+\src{57--60}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Rule} & \textbf{Needs} & \textbf{Default version of it}\\\midrule
+A triangle & 3 sides & --\\
+B quadrilateral & 4 sides & --\\
+C ? & 4 right angles & --\\
+D isosceles triangle & A + 2 equal sides & A\\
+E equilateral triangle & A + 3 equal sides & A\\
+F right triangle & A + 1 right angle & A\\
+G rhombus & B + 4 equal sides & B\\
+H parallelogram & B + 2 pairs of parallel sides & B\\
+I right isosceles triangle & D and F & D, F, A\\
+J square & G and C & G, C, B, K\\
+K rectangle & B and C & B, C\\
+L trapezium & B + 1 pair of parallel sides & B\\
+M right trapezium & L + 2 right angles & L, B\\\bottomrule
+\end{tabular}\end{center}
+\textbf{A square matches six rules:} B, C, G, H, J, K. With specificity, J is chosen, because it has the most tests. This is \textbf{inheritance}: a square \emph{is a} rhombus, and a rhombus \emph{is a} quadrilateral.
+
+\textbf{What is missing} \src{T 20:47}: every equilateral triangle is also isosceles, but the network does not know this. Rule D asks for \emph{exactly} 2 equal sides. (With ``at least 2'' it would work \added.)
+
+\textbf{What is C?} \src{T 23:54} The lecturer leaves this open. Only the right angles are counted, so it need not have four sides. \textbf{My answer} \added: it has no common name; it is just ``a figure with four right angles''. C is still useful, since J and K share it.
+
+\Needspace{7\baselineskip}
+\subsection{Exercise: loan eligibility}
+\src{61} Again, read upwards from the rule nodes. The names and actions are my choice \added.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Rule} & \textbf{Patterns} & \textbf{Likely action}\\\midrule
+1 named-person & applicant with the name ``VM'' (one special person) & refuse\\
+2 working-woman-graduate & applicant female and graduate; employed & grant\\
+3 healthy-farmer & applicant, any gender and education; self-employed as a farmer; no tobacco & grant\\
+4 high-risk & any applicant; unemployed; heavy use of tobacco & refuse\\\bottomrule
+\end{tabularx}\end{center}
+Rules 2 to 4 join on the same name \texttt{<x>}.
+
+\Needspace{7\baselineskip}
+\subsection{Exercise: rules for tic-tac-toe}
+\src{62--63} People do not search. They use knowledge: win if you can, block, take the centre, take a corner. \textbf{My solution} \added. A \emph{line} WME stores three squares in a line, and is made for each of the three as \texttt{<c>}. \emph{turn} is removed after a move.
+\Needspace{14\baselineskip}
+\begin{lstlisting}[language={}]
+(p win    (turn ^player <p>) (line ^a <a> ^b <b> ^c <c>)
+          (cell ^at <a> ^mark <p>) (cell ^at <b> ^mark <p>)
+          (cell ^at <c> ^mark nil)    --> (modify 5 ^mark <p>) (remove 1))
+(p block  (turn ^player <p>) (line ^a <a> ^b <b> ^c <c>)
+          (cell ^at <a> ^mark {<q> <> <p> <> nil}) (cell ^at <b> ^mark <q>)
+          (cell ^at <c> ^mark nil)    --> (modify 5 ^mark <p>) (remove 1))
+(p centre (turn ^player <p>) (cell ^at 5 ^mark nil)
+                                      --> (modify 2 ^mark <p>) (remove 1))
+(p corner (turn ^player <p>) (cell ^at <<1 3 7 9>> ^mark nil)
+                                      --> (modify 2 ^mark <p>) (remove 1))
+(p any    (turn ^player <p>) (cell ^at <a> ^mark nil)
+                                      --> (modify 2 ^mark <p>) (remove 1))
+\end{lstlisting}
+\textbf{Which strategy?} The rules are written from the best to the worst, so use \textbf{lexical order}. \emph{Specificity} is wrong here: \emph{block} has more tests than \emph{win}, so the system would block when it could win.
+
+\textbf{How good is it?} I let it play every possible game. When it moves first, it never loses. When it moves second, it loses 12 of 489 games. The opponent makes a \emph{fork}: two threats at once. A rule against forks is missing.
+\begin{warn}{Slip in the transcript}
+\textbf{T 08:23:} for token 6 he says that the test is ``area greater than 2''. It is \textbf{greater than 1}, as on the slide.
+\end{warn}
+\textbf{Try it yourself.} The Week 10 app, \texttt{rete\_stepper.html}, builds this network and sends the tokens through it. You can also type your own rules and WMEs.
+
+\newpage
+\section{Week 10: comparing the methods}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{Brute force match} & \textbf{Rete}\\\midrule
+Input & all rules, all WMEs, in each cycle & only the changes ($+$ and $-$ tokens)\\
+Output & the whole conflict set & changes of the conflict set\\
+Shared patterns & matched again for each rule & matched once, in shared nodes\\
+Old matches & computed again & kept in the network\\
+Before the start & nothing to do & compile the rules\\
+Memory & small & large: tokens and partial joins \added\\
+Conflict set & the same & the same\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+Strategy & \textbf{Looks at} & \textbf{Chooses} & \textbf{Good for}\\\midrule
+Lexical order & place in the program & first rule, earliest data & full control by the user\\
+Specificity & number of tests & most tests & defaults and exceptions\\
+Recency & time stamps & newest WME & a chain of thought\\
+MEA & first pattern, then tests & newest context, then most tests & working on one subgoal\\
+Refractoriness & what has fired & never the same instance twice & avoiding endless loops\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{Forward chaining (this week)} & \textbf{Backward chaining (9.7)}\\\midrule
+Starts from & facts in the working memory & the goal\\
+Matches & the \emph{conditions} of a rule & the \emph{conclusion} of a rule\\
+Rules can & add \emph{and delete} facts & only prove more \src{T 01:58}\\
+Example & OPS5 & Prolog\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 10: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Production system} = working memory (short-term, facts) + rules (long-term, knowledge) + inference engine. Cycle: \textbf{match $\to$ resolve $\to$ execute}. Match is the expensive part.
+
+\textbf{WME:} (class \^{}attribute value \dots) with a time stamp. Order of attributes: free. Missing value: nil.
+
+\textbf{Pattern:} constant; variable \texttt{<x>} (same value in the whole rule); tests \texttt{<, <=, >, >=, <>, <=>}; \texttt{\{\ \}} = AND; \texttt{<{}<\ >{}>} = OR; minus sign = no such WME.
+
+\textbf{Actions:} make, remove, modify (= remove + make, so a \emph{new} time stamp). All at the same time, with the values from the match.
+
+\textbf{Conflict set:} all rule instances $\langle$rule, time stamps$\rangle$.
+
+\textbf{Strategies:} refractoriness (once), lexical order (first written), specificity (most tests), recency (newest WME), MEA (recency on pattern 1, then specificity).
+
+\textbf{Rete.} Changes in, changes out.
+\begin{itemize}
+\item \emph{Alpha:} tests one WME, class name first. WMEs are kept here. Stuck if no further test fits.
+\item \emph{Beta:} joins tokens with equal variables. Rules are attached here.
+\item Saves \emph{within} a cycle (shared tests) and \emph{between} cycles (old matches are kept). Each WME is tested once.
+\item $\langle+WME\rangle$ may add instances, $\langle-WME\rangle$ may remove them.
+\end{itemize}
+\textbf{Default rules:} a more special rule needs all patterns of the general one, and more. It sits lower in the network, and specificity prefers it.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item forgetting instances: check \emph{every} combination of WMEs;
+\item forgetting the negative pattern;
+\item keeping the old time stamp after a modify;
+\item sending a stuck token to a beta node;
+\item joining tokens with different values of \texttt{<x>}.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} Which part of a production system is it: (a) ``block A is on block B''; (b) ``if a block is clear and the arm is empty, pick it up''; (c) ``use the newest fact first''? Which are short-term and which long-term memory?
+\item \textbf{(Easy)} The pattern is \texttt{(student \^{}age \{> 18 <= 25\} \^{}degree <{}<BSc BTech>{}>)}. Which of these WMEs match?\\
+(a) \texttt{(student \^{}name Ria \^{}age 25 \^{}degree BSc)} \\
+(b) \texttt{(student \^{}age 18 \^{}degree BTech)}\\
+(c) \texttt{(student \^{}age 20)} \quad (d) \texttt{(teacher \^{}age 24 \^{}degree BSc)}
+\item \textbf{(Easy)} The array is 5, 2, 4 at indexes 1, 2, 3, with time stamps 1, 2, 3. Give the conflict set of swapSort. Which instance fires with lexical order, and what is the array then?
+\item \textbf{(Medium)} WM: 1 (next \^{}rank 1); 2 Asha, marks 70; 3 Bala, marks 85; 4 Chitra, marks 70; all with rank nil. Run \emph{ranking} with lexical order. Give the time stamps of every instance that fires, and the final ranks.
+\item \textbf{(Medium)} The rules A, B, C, D, E are written in this order. The conflict set, with the time stamps in the order of the patterns, is A$\langle1,4,7\rangle$, B$\langle2,5\rangle$, C$\langle2,8\rangle$, D$\langle3,6\rangle$, E$\langle3,4\rangle$. The numbers of tests are A 6, B 9, C 4, D 5, E 7. Which is chosen by lexical order, specificity, recency, and MEA?
+\item \textbf{(Medium)} A system has the rules \emph{birds-fly} and \emph{penguins-do-not} of 10.2 (the first version), and uses specificity and refractoriness. The WM is \texttt{(bird \^{}name Pingu \^{}kind penguin)}. What does it conclude? Why? Give two ways to repair it.
+\item \textbf{(Medium)} In the network of 10.4, all 14 tokens are in, and no rule has fired. (a) Now $\langle+15\rangle$: (top \^{}block 3 \^{}surface spherical). Where does it go, and what changes in the conflict set? (b) Then $\langle-9\rangle$. What changes? (c) Where would (base \^{}block 5 \^{}shape square \^{}area 1) rest?
+\item \textbf{(Exam)} A figure has 4 sides, 4 right angles and 2 pairs of parallel sides. Its longer sides are not equal to the shorter ones, so there is a WME (equal-sides \^{}in f \^{}are 2). Which rules of the shapes network match? Which one does specificity choose?
+\item \textbf{(Exam)} Two rules: \emph{R1:} (student \^{}year 3 \^{}cgpa $>8$ \^{}name \texttt{<x>}) (course \^{}student \texttt{<x>} \^{}grade A). \emph{R2:} the same first pattern, and (course \^{}student \texttt{<x>} \^{}grade B). (a) Draw the network. How many alpha nodes does it have below the root? How many would there be without sharing? (b) There are 100 students and 400 course records. How many WMEs are tested again after one rule has fired?
+\item \textbf{(Exam)} True or false? Give a reason. (a) In \texttt{(modify 1 \^{}rank (<r> + 1)) (modify 2 \^{}rank <r>)}, the student gets the increased rank. (b) Rete can change the order in which rules fire, compared with brute force and the same strategy. (c) A token can go down more than one branch. (d) Refractoriness prevents a rule from firing twice. (e) A negative token can never add an instance to the conflict set.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked the conflict sets, traces and node counts by running code.
+
+\textbf{1.} (a) Working memory, short-term. (b) A rule, long-term. (c) The conflict resolution strategy, which is part of the inference engine. It is not memory at all.
+
+\textbf{2.} Only \textbf{(a)}. The name is not in the pattern, so it is ignored. (b) 18 is not greater than 18. (c) The degree is nil. (d) The class is different.
+
+\textbf{3.} $\{\langle swapSort\ 1\ 2\rangle,\langle swapSort\ 1\ 3\rangle\}$: $5>2$ and $5>4$. The pair 2, 4 is in order. Lexical order fires $\langle swapSort\ 1\ 2\rangle$. The array is then \textbf{2, 5, 4}, with the new time stamps 4 and 5 for the first two places.
+
+\textbf{4.} Bala has the most marks: $\langle1,3\rangle$. New: 5 (next, rank 2) and 6 (Bala, rank 1). Now Asha and Chitra both match: $\langle5,2\rangle$ and $\langle5,4\rangle$. Lexical order takes the earlier data: $\langle5,2\rangle$. New: 7 and 8. Then $\langle7,4\rangle$. \textbf{Bala 1, Asha 2, Chitra 3}. The two have equal marks, but different ranks.
+
+\textbf{5.} \textbf{Lexical order: A}, written first. \textbf{Specificity: B}, with 9 tests. \textbf{Recency: C}, with time stamp 8. \textbf{MEA: E}. The newest first pattern has time stamp 3: that leaves D and E. E has more tests.
+
+\textbf{6.} It concludes \emph{both}: first ``cannot fly'', then ``can fly''. Specificity only sets the order. The instance of \emph{birds-fly} stays in the conflict set, and refractoriness does not stop it, since it has not fired yet. \textbf{Repairs:} (1) add a question or goal WME that the first rule removes. (2) Add the negative pattern \texttt{-(bird \^{}name <x> \^{}kind penguin)} to \emph{birds-fly}, so that it never matches a penguin. But then you must change this rule for every new exception.
+
+\textbf{7.} (a) class = top $\to$ surface = spherical $\to$ block = \texttt{<x>}, $x=3$. It joins with 3 (block), 7 (base) and 11 (side). New in the conflict set: \textbf{$\langle dome\ 3\ 7\ 11\ 15\rangle$}. (b) Token 9 was the side of block 1. \textbf{$\langle wand\ 1\ 5\ 9\ 13\rangle$ leaves} the conflict set. (c) At \textbf{``area = 1''}. The only test below it is shape = circle, and it is a square. It is stuck.
+
+\textbf{8.} \textbf{B} quadrilateral, \textbf{C} (4 right angles), \textbf{H} parallelogram and \textbf{K} rectangle. Not D, since it needs 3 sides. H and K both have two patterns with the same number of tests, so specificity gives a \emph{tie}: H and K are both more specific than B and C. A second rule, such as lexical order, must decide.
+
+\textbf{9.} (a)
+\begin{center}\begin{tikzpicture}[scale=1,transform shape,a/.style={draw=ink,fill=white,minimum width=1.48cm,minimum height=.74cm,outer sep=0pt,inner sep=1pt,align=center,font=\scriptsize},b/.style={draw=goalc,thick,fill=goalc!12,ellipse,minimum width=.85cm,minimum height=.5cm,inner sep=0pt,font=\scriptsize},t/.style={circle,fill=black,text=white,inner sep=0pt,minimum size=.36cm,font=\tiny\bfseries},r/.style={font=\scriptsize\bfseries,text=goalc}]
+\node[a] (in) at (3.40,0.00) {token in};
+\node[a] (s) at (1.00,-1.24) {class\\= student};
+\node[a] (y) at (1.00,-2.49) {year\\$=3$};
+\node[a] (g) at (1.00,-3.73) {cgpa\\$>8$};
+\node[a] (n) at (1.00,-4.97) {name\\$=x$};
+\node[a] (c) at (5.80,-1.24) {class\\= course};
+\node[a] (a) at (4.80,-2.49) {grade\\= A};
+\node[a] (b) at (6.80,-2.49) {grade\\= B};
+\node[a] (ax) at (4.80,-3.73) {student\\$=x$};
+\node[a] (bx) at (6.80,-3.73) {student\\$=x$};
+\node[b] (r1) at (3.40,-6.10) {$x$};
+\node[r,below=1pt of r1] {R1};
+\node[b] (r2) at (6.00,-6.10) {$x$};
+\node[r,below=1pt of r2] {R2};
+\draw[-Latex,black!70] (in.south)--(s.north);
+\draw[-Latex,black!70] (s.south)--(y.north);
+\draw[-Latex,black!70] (y.south)--(g.north);
+\draw[-Latex,black!70] (g.south)--(n.north);
+\draw[-Latex,black!70] (in.south)--(c.north);
+\draw[-Latex,black!70] (c.south)--(a.north);
+\draw[-Latex,black!70] (c.south)--(b.north);
+\draw[-Latex,black!70] (a.south)--(ax.north);
+\draw[-Latex,black!70] (b.south)--(bx.north);
+\draw[-Latex,dashed,black!55] (n.south)--(r1);
+\draw[-Latex,dashed,black!55] (ax.south)--(r1);
+\draw[-Latex,dashed,black!55] (n.south)--(r2);
+\draw[-Latex,dashed,black!55] (bx.south)--(r2);
+\end{tikzpicture}\end{center}
+There are \textbf{9} alpha nodes below the root. Without sharing there would be $4+3$ for each rule, so \textbf{14}. The whole student branch is shared, and also ``class = course''. (b) Only the \emph{changed} ones. If the rule makes one new WME, then \textbf{1} WME is tested, and not 501. (Brute force would match all of them again.)
+
+\textbf{10.} (a) \textbf{False.} All actions use the values from the match. The student gets $r$.
+
+(b) \textbf{False.} It gives the same conflict set. So the same strategy makes the same choice.
+
+(c) \textbf{True.} If it passes the tests of several children, a token goes down all of them. For example, an age of 10 passes both ``$<12$'' and ``$<25$'' in the train network.
+
+(d) \textbf{False.} It prevents the same \emph{instance}. The rule can fire again with other WMEs.
+
+(e) \textbf{False.} With a negative \emph{pattern}, removing a WME can make a rule match. In \emph{ranking}, once the best student no longer has rank nil, the next one matches.
+
+\end{document}

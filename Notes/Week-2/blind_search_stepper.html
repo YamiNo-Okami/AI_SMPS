@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Blind search stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}
+p{margin:0}.scroll{overflow-x:auto}.mute{color:var(--mute);font-size:14px}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true],button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.panel{background:var(--panel);border-radius:8px;padding:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<style>.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label{display:grid;font-size:14px;color:var(--mute);gap:2px}.bar label select{color:var(--ink);max-width:100%}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:78px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:12px}@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 15px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:40px;align-items:center}.list b{border:2px solid var(--hot);border-radius:5px;padding:3px 8px;font-size:15px}.list b:first-child{background:var(--tint)}#closed b{border-color:var(--ink);background:none}
+</style>
+<h1>Blind search stepper</h1>
+<div class="bar">
+<span id="algs" style="display:flex;gap:8px"><button data-a="dfs">DFS</button><button data-a="bfs">BFS</button><button data-a="dfid">DFID</button></span>
+<label>Which children to skip<select id="prune"></select></label>
+<label>Example<select id="ex"></select></label>
+</div>
+<div class="bar">
+<button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="end">To end</button>
+<label>Speed<select id="speed"><option value="1800">Slow</option><option value="1000" selected>Medium</option><option value="400">Fast</option></select></label>
+<span id="pos" class="mute" style="align-self:center"></span>
+</div>
+<p id="say" aria-live="polite"></p>
+<div class="two">
+<section class="panel"><h2>State space</h2><svg id="graph" viewBox="0 0 420 330" role="img" aria-label="State space graph"></svg><p class="mute">Solid brick: being inspected. Brick outline: on OPEN. Filled dark: on CLOSED. Thick line: solution path.</p></section>
+<section class="panel"><h2 id="treeh">Search tree</h2><div class="scroll"><svg id="tree" role="img" aria-label="Search tree so far"></svg></div></section>
+<section class="panel"><h2 id="openh">OPEN</h2><div id="open" class="list"></div></section>
+<section class="panel"><h2>CLOSED (newest first)</h2><div id="closed" class="list"></div></section>
+</div>
+<style>table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}section.panel+section.panel{margin-top:0}.gap{margin-bottom:12px}textarea{width:100%;min-height:190px;font-family:ui-monospace,Menlo,monospace;font-size:16px}#err{color:var(--hot);font-weight:600}.edit{display:grid;gap:10px}.edit label{display:grid;gap:4px}</style>
+<section class="panel gap"><h2>All three on this graph</h2><div class="scroll"><table id="cmp"></table></div><p class="mute" style="margin-top:8px">Uses the skip rule chosen above. “Inspected” counts every node taken from OPEN; for DFID it adds up all the cycles.</p></section>
+<div class="two">
+<section class="panel"><h2>Trace</h2><div class="scroll"><table id="trace"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the graph</h2>
+<label>MoveGen, one node per line, in the order children are generated<textarea id="src" spellcheck="false"></textarea></label>
+<label>Start node<input id="start"></label><label>Goal nodes, separated by spaces<input id="goal"></label>
+<button id="apply">Use this graph</button><p id="err" role="alert"></p></section>
+</div>
+</main>
+<script>
+/*CORE*/
+// prune: open = skip OPEN and CLOSED (slides); closed = skip CLOSED only; none = no check; path = skip nodes on this path
+function runSearch(g,start,goals,alg,prune,cap=400){
+  const steps=[];let tree=[],inspected=0,maxOpen=1;
+  const pathOf=i=>{const p=[];for(;i!=null;i=tree[i].parent)p.unshift(i);return p};
+  const nm=i=>tree[i].name,pr=i=>`(${nm(i)}, ${tree[i].parent==null?'null':nm(tree[i].parent)})`;
+  const add=s=>steps.push(Object.assign({nodes:tree.length,tree},s));
+  function one(bound){
+    tree=[{name:start,parent:null,depth:0}];let open=[0],closed=[],count=0;
+    add({kind:'start',open,closed,bound,count,msg:bound==null?`Put (${start}, null) on OPEN. CLOSED is empty.`:`Start a new cycle with depth bound ${bound}. OPEN holds only (${start}, null) and CLOSED is empty.`});
+    while(open.length){
+      if(steps.length>=cap)return {stop:true,count};
+      const n=open[0],rest=open.slice(1);inspected++;
+      if(goals.includes(nm(n))){
+        const path=pathOf(n);
+        add({kind:'goal',cur:n,open,closed,bound,count,path,msg:`Take ${pr(n)} from the head of OPEN. ${nm(n)} is a goal, so stop and trace the parents back: ${path.map(nm).join(' → ')}.`});
+        return {path:path.map(nm),count};
+      }
+      closed=[n,...closed];
+      const kids=g[nm(n)]||[],fresh=[],skip=[];const deep=bound!=null&&tree[n].depth>=bound;
+      if(!deep)for(const c of kids){
+        let why='';
+        if((prune=='open'||prune=='closed')&&closed.some(i=>nm(i)==c))why='on CLOSED';
+        else if(prune=='open'&&rest.some(i=>nm(i)==c))why='on OPEN';
+        else if(prune=='path'&&pathOf(n).some(i=>nm(i)==c))why='on this path';
+        if(why)skip.push(`${c} (${why})`);else{tree.push({name:c,parent:n,depth:tree[n].depth+1});fresh.push(tree.length-1)}
+      }
+      count+=fresh.length;open=alg=='bfs'?[...rest,...fresh]:[...fresh,...rest];maxOpen=Math.max(maxOpen,open.length);
+      let m=`Take ${pr(n)} from the head of OPEN. ${nm(n)} is not a goal, so move it to CLOSED. `;
+      if(deep)m+=`It is at the depth bound, so do not generate its children.`;
+      else{m+=`MoveGen(${nm(n)}) = (${kids.join(', ')}). `;if(skip.length)m+=`Skip ${skip.join(', ')}. `;
+        m+=fresh.length?`Add ${fresh.map(pr).join(', ')} at the ${alg=='bfs'?'tail':'head'} of OPEN.`:`Nothing new to add.`}
+      add({kind:'expand',cur:n,open,closed,bound,count,fresh,msg:m});
+    }
+    return {path:null,count};
+  }
+  let res;
+  if(alg!='dfid'){res=one(null);if(!res.path&&!res.stop)add({kind:'fail',open:[],closed:steps.at(-1).closed,msg:'OPEN is empty and no goal was found. Return the empty list.'})}
+  else{let count=-1,b=0;
+    for(;;){const prev=count;res=one(b);count=res.count;const last=steps.at(-1);
+      if(res.path||res.stop)break;
+      const same=prev==count;
+      add({kind:'cycle',open:[],closed:last.closed,bound:b,count,msg:`Cycle with bound ${b} found no goal. New nodes counted: ${count}; previous cycle: ${prev}. `+(same?'The counts match, so DFID stops and returns the empty list.':`The counts differ, so raise the bound to ${b+1}.`)});
+      if(same)break;b++}
+  }
+  if(res.stop)add({kind:'cap',open:steps.at(-1).open,closed:steps.at(-1).closed,msg:`Stopped after ${cap} steps. This search is looping or growing without finding a goal.`});
+  return {steps,path:res.path||null,inspected,maxOpen,stopped:!!res.stop};
+}
+function parseGraph(t){const g={};t.split('\n').forEach((l,i)=>{l=l.trim();if(!l)return;const m=l.split(/->|→|:/);if(m.length!=2||!m[0].trim())throw Error(`Line ${i+1} should look like S: A B C`);const k=m[0].trim();if(k.length>4)throw Error(`Line ${i+1}: use a node name of 1 to 4 characters`);g[k]=m[1].split(/[\s,]+/).filter(Boolean)});return g}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const RULE={open:'On OPEN or CLOSED (slides)',closed:'On CLOSED only',none:'Skip nothing',path:'On this path only (added)'};
+const EX=[
+{n:'DFID example, slide 79',t:'S: A B\nA: S C\nB: S D\nC: E D A\nD: B C G\nE: C G\nG: D E',p:{S:[210,30],A:[110,95],B:[310,95],C:[80,185],D:[330,185],E:[130,265],G:[240,300]}},
+{n:'Tiny state space, slide 62',t:'S: A B D\nA: C B S\nB: S A C\nC: B A\nD: S G\nG: D',p:{S:[210,40],A:[95,120],B:[210,185],C:[95,275],D:[330,120],G:[330,275]}},
+{n:'Tiny search problem, slide 29',t:'S: A B C\nA: S B D\nB: S A D\nC: S G\nD: A B E\nE: D G\nG: C E',p:{S:[200,30],A:[90,120],B:[200,120],C:[320,120],D:[140,215],E:[215,295],G:[330,215]}},
+{n:'Practice question 9: DFID stops early',t:'S: P Q\nP: S R\nQ: S T\nR: P T\nT: R Q U\nU: T G\nG: U',p:{S:[210,30],P:[100,95],Q:[320,95],R:[100,190],T:[230,190],U:[230,255],G:[230,308]}},
+{n:'No goal in reach',t:'S: A B\nA: S C\nB: S C\nC: A B\nG:',p:{S:[180,40],A:[80,140],B:[280,140],C:[180,250],G:[370,290]}}];
+let st={alg:'dfid',prune:'open',ex:0,src:EX[0].t,start:'S',goal:'G',i:6},g,goals,run,pos,timer=0;
+function layout(){const e=EX[st.ex];if(e&&e.t==st.src){pos=e.p;return}
+  const all=[...new Set([st.start,...Object.keys(g),...Object.values(g).flat()])],d={[st.start]:0},q=[st.start];
+  while(q.length){const n=q.shift();for(const c of g[n]||[])if(!(c in d)){d[c]=d[n]+1;q.push(c)}}
+  const mx=Math.max(...Object.values(d)),rows=[];all.forEach(n=>{const k=d[n]??mx+1;(rows[k]??=[]).push(n)});pos={};
+  rows.forEach((r,k)=>r.forEach((n,j)=>pos[n]=[420*(j+1)/(r.length+1)+(k%2?14:-14),30+270*k/Math.max(1,rows.length-1)]))}
+function compute(){run=runSearch(g,st.start,goals,st.alg,st.prune);st.i=Math.max(0,Math.min(st.i,run.steps.length-1))}
+function load(){g=parseGraph(st.src);goals=st.goal.split(/[\s,]+/).filter(Boolean);
+  if(!(st.start in g))throw Error('The start node needs its own line in MoveGen');
+  const all=new Set([...Object.keys(g),...Object.values(g).flat()]);if(all.size>16)throw Error('Use at most 16 nodes');
+  layout();compute()}
+const C=v=>`var(--${v})`;
+function drawGraph(s){const path=(s.path||[]).map(i=>s.tree[i].name),on=(a,b)=>path.some((n,i)=>n==a&&path[i+1]==b||n==b&&path[i+1]==a);
+  const O=new Set(s.open.map(i=>s.tree[i].name)),K=new Set(s.closed.map(i=>s.tree[i].name)),cur=s.cur!=null?s.tree[s.cur].name:null;
+  let h=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C('mute')}"/></marker></defs>`;const done=new Set;
+  for(const a in g)for(const b of g[a]){if(a==b||done.has(b+'|'+a))continue;done.add(a+'|'+b);const two=(g[b]||[]).includes(a),[x,y]=pos[a],[u,v]=pos[b],L=Math.hypot(u-x,v-y)||1,k=20/L,p=on(a,b);
+    h+=`<line x1="${x+(u-x)*k}" y1="${y+(v-y)*k}" x2="${u-(u-x)*k}" y2="${v-(v-y)*k}" stroke="${C(p?'hot':'mute')}" stroke-width="${p?6:1.5}" ${two?'':'marker-end="url(#ar)"'}/>`}
+  for(const n in pos){const [x,y]=pos[n],c=n==cur,k=!c&&K.has(n)&&!(O.has(n)&&!K.has(n));
+    h+=`<circle cx="${x}" cy="${y}" r="19" fill="${C(c?'hot':k?'ink':'panel')}" stroke="${C(c||O.has(n)?'hot':k?'ink':'line')}" stroke-width="${O.has(n)?4:2}"/><text x="${x}" y="${y}" fill="${C(c?'onhot':k?'bg':'ink')}">${esc(n)}</text>`}
+  $('graph').innerHTML=h}
+function drawTree(s){const T=s.tree.slice(0,s.nodes),kids=T.map(()=>[]);T.forEach((t,i)=>t.parent!=null&&kids[t.parent].push(i));
+  const X=[];let leaf=0,deep=0;const walk=i=>{deep=Math.max(deep,T[i].depth);X[i]=kids[i].length?(kids[i].forEach(walk),(X[kids[i][0]]+X[kids[i].at(-1)])/2):leaf++};walk(0);
+  const W=Math.max(420,leaf*40+20),H=Math.max(330,deep*62+60),sx=(W-20)/leaf,px=i=>10+(X[i]+.5)*sx,py=i=>30+T[i].depth*62,O=new Set(s.open),K=new Set(s.closed),P=new Set(s.path||[]);
+  let h='';T.forEach((t,i)=>{if(t.parent!=null)h+=`<line x1="${px(t.parent)}" y1="${py(t.parent)}" x2="${px(i)}" y2="${py(i)}" stroke="${C(P.has(i)?'hot':'mute')}" stroke-width="${P.has(i)?5:1.5}"/>`});
+  T.forEach((t,i)=>{const c=i==s.cur,k=!c&&K.has(i);h+=`<circle cx="${px(i)}" cy="${py(i)}" r="15" fill="${C(c?'hot':k?'ink':'panel')}" stroke="${C(c||O.has(i)?'hot':k?'ink':'line')}" stroke-width="${O.has(i)?3.5:2}"/><text x="${px(i)}" y="${py(i)}" fill="${C(c?'onhot':k?'bg':'ink')}">${esc(t.name)}</text>`});
+  const e=$('tree');e.setAttribute('viewBox',`0 0 ${W} ${H}`);e.style.minWidth=W>420?W+'px':'0';e.innerHTML=h;$('treeh').textContent='Search tree'+(s.bound!=null?`, depth bound ${s.bound}`:'')}
+function pair(s,i){const t=s.tree[i];return `(${t.name}, ${t.parent==null?'null':s.tree[t.parent].name}${st.alg=='dfid'?', '+t.depth:''})`}
+function show(){const s=run.steps[st.i],L=run.steps.length-1;
+  $('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;
+  $('openh').textContent=st.alg=='bfs'?'OPEN, a queue (head at left)':'OPEN, a stack (head at left)';
+  for(const k of['open','closed'])$(k).innerHTML=s[k].map(i=>`<b>${esc(pair(s,i))}</b>`).join('')||'<span class="mute">empty</span>';
+  drawGraph(s);drawTree(s);
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;
+  if(st.i==L)stop();
+  document.querySelectorAll('#algs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.a==st.alg));
+  const nm=(l,q)=>l.map(i=>q.tree[i].name).join(' ')||'empty',from=Math.max(0,st.i-29);
+  $('trace').innerHTML='<tr><th>Step</th>'+(st.alg=='dfid'?'<th>Bound</th>':'')+'<th>Picked</th><th>OPEN after</th><th>CLOSED after</th></tr>'+run.steps.slice(from,st.i+1).map((q,j)=>`<tr class="${from+j==st.i?'now':''}"><td>${from+j}</td>${st.alg=='dfid'?`<td>${q.bound??''}</td>`:''}<td>${q.cur!=null?esc(q.tree[q.cur].name)+(q.kind=='goal'?', goal':''):({start:'start',cycle:'cycle ends',fail:'no goal',cap:'stopped'})[q.kind]}</td><td>${esc(nm(q.open,q))}</td><td>${esc(nm(q.closed,q))}</td></tr>`).join('')}
+function compare(){$('cmp').innerHTML='<tr><th>Algorithm</th><th>Path found</th><th>Moves</th><th>Inspected</th><th>Largest OPEN</th></tr>'+['dfs','bfs','dfid'].map(a=>{const p=a!='dfid'&&st.prune=='path'?'path':st.prune,r=runSearch(g,st.start,goals,a,p);return `<tr><td><b>${a.toUpperCase()}</b></td><td>${r.path?esc(r.path.join(' ')):r.stopped?'none, never ends':'none'}</td><td>${r.path?r.path.length-1:'–'}</td><td>${r.stopped?'–':r.inspected}</td><td>${r.stopped?'–':r.maxOpen}</td></tr>`}).join('')}
+function sync(){$('prune').value=st.prune;$('ex').value=st.ex;$('src').value=st.src;$('start').value=st.start;$('goal').value=st.goal}
+function stop(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(i=0){stop();st.i=i;compute();compare();show()}
+function start(d){const s=d&&d.st;if(s)Object.assign(st,s);
+  $('prune').innerHTML=Object.entries(RULE).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  $('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1">Your own graph</option>';
+  try{load()}catch(e){Object.assign(st,{ex:0,src:EX[0].t,start:'S',goal:'G'});load()}
+  sync();compare();show();if(d&&d.draft){$('src').value=d.draft[0];$('start').value=d.draft[1];$('goal').value=d.draft[2]}}
+$('algs').onclick=e=>{const a=e.target.dataset.a;if(a){st.alg=a;redo()}};
+$('prune').onchange=e=>{st.prune=e.target.value;redo()};
+$('ex').onchange=e=>{const i=+e.target.value;if(i<0){$('src').focus();$('ex').value=st.ex;return}Object.assign(st,{ex:i,src:EX[i].t,start:'S',goal:'G',i:0});$('err').textContent='';load();sync();redo()};
+$('apply').onclick=()=>{const old={...st};try{Object.assign(st,{src:$('src').value,start:$('start').value.trim(),goal:$('goal').value,ex:-1,i:0});load();$('err').textContent='';sync();redo()}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{stop();go(0)};$('back').onclick=()=>{stop();go(st.i-1)};$('fwd').onclick=()=>{stop();go(st.i+1)};$('end').onclick=()=>{stop();go(1e9)};
+function play(){timer=setInterval(()=>go(st.i+1),+$('speed').value);$('play').textContent='Pause'}
+$('play').onclick=()=>timer?stop():play();$('speed').onchange=()=>{if(timer){stop();play()}};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){stop();go(st.i+1)}if(e.key=='ArrowLeft'){stop();go(st.i-1)}});
+start();
+}
+</script></body></html>

@@ -1,0 +1,867 @@
+% AI: Search Methods for Problem Solving -- Week 5 notes
+% Compile with: pdflatex Week_05_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 5}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 5: Finding Optimal Solutions and Algorithm A*\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All six lectures have both slides and a transcript, so nothing is missing this week.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+5.1 Finding optimal TSP tours & Finding Optimal TSP Tours & O1--O24\\
+5.2 Shortest path with Branch and Bound & Shortest Path with Branch \_ Bound & O25--O45\\
+5.3 Algorithm A* & Algorithm A & A1--A15\\
+5.4 A* in action & A in Action & A16--A49\\
+5.5 Admissibility of A* & Admissibility of A & A50--A58\\
+5.6 Proof of admissibility & Proof of Admissibility & A59--A71\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{O11} is slide 11 of \textit{6.\ AI-SMPS-POD-Finding-Optimal-Solutions.pptx} and \src{A12} is slide 12 of \textit{7.\ AI-SMPS-POD-Alogrithm-AStar.pptx}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\newpage
+\section{Lecture 5.1: Finding optimal TSP tours}
+\begin{idea}
+Branch and Bound finds an \emph{optimal} solution without trying everything. It splits the set of all solutions into smaller sets, gives each set a \textbf{lower bound} on its cost, and always refines the cheapest-looking set. When a complete solution costs no more than every other bound, it must be the best. \src{O7--O8}
+\end{idea}
+\textbf{Link to the previous lectures.} So far the aim was to find \emph{a} solution quickly, or one with the fewest moves. Now moves have different costs, and we want the cheapest solution. \src{O2--O3}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Edge cost & The price of one move & A number attached to each edge\\
+Optimal solution & The cheapest, not the shortest & A solution of least total cost \src{O3}\\
+British Museum Procedure & Look at everything, then choose & Exhaustive search of the whole space \src{O4}\\
+Refinement space & Sets of answers that keep shrinking & A space where a node is a \emph{set} of solutions and a move splits it \src{O7}\\
+Lower bound & ``It can't cost less than this'' & An estimate never more than the true cost \src{O8}\\
+Fully refined & Only one answer left in the set & A node describing a single complete solution\\
+Pruning & Not bothering to look & Skipping sets that cannot hold a better solution \src{O8}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Fewest moves is not cheapest.} Two bus rides to the station take four moves: on, off, on, off. An auto takes two but costs more. \src{O3, T 02:41}
+
+\subsection{The strategy behind every algorithm this week}
+\begin{center}\fbox{\parbox{0.72\linewidth}{\centering\textbf{Refine the best-looking partial solution\\ till the best solution is fully refined.}}}\end{center}
+\src{O5} The algorithms differ only in how they estimate the cost of a partial solution. For Branch and Bound on sets of solutions \added:
+\needspace{12\baselineskip}
+\begin{algorithmic}[1]
+\Function{Branch-and-Bound}{all solutions}
+\State OPEN $\gets$ [the set of all solutions, with its lower bound]
+\While{OPEN \textbf{is not empty}}
+ \State $X\gets$ remove the set with the smallest bound from OPEN
+ \If{$X$ is fully refined} \Return $X$ \EndIf
+ \State split $X$ into two smaller sets
+ \State compute a lower bound for each and add them to OPEN
+\EndWhile
+\EndFunction
+\end{algorithmic}
+
+\textbf{Why it is optimal.} When a complete solution $X$ is picked, its cost is no more than every bound left on OPEN. Every solution in those sets costs at least its bound. So nothing left can be cheaper than $X$. \src{O24, T 09:17}
+
+\textbf{Why higher bounds are better.} A bound of 0 is always valid but prunes nothing. The higher the bound (while still a lower bound), the longer a poor set waits, and the less work is done. Better bounds take more effort to compute, so there is a \textbf{trade-off between searching and estimating}. \src{O8, O24, T 37:45}
+
+\subsection{A lower bound for TSP}
+\begin{center}\small
+\begin{tabular}{@{}l|ccccc@{}}
+(km) & C & G & M & D & B\\\hline
+Chennai (C) & 0 & 800 & 1280 & 2190 & 360\\
+Goa (G) & 800 & 0 & 590 & 2080 & 570\\
+Mumbai (M) & 1280 & 590 & 0 & 1540 & 1210\\
+Delhi (D) & 2190 & 2080 & 1540 & 0 & 2434\\
+Bangalore (B) & 360 & 570 & 1210 & 2434 & 0
+\end{tabular}\end{center}
+\textbf{Method} \src{O11, T 14:04}. Every city in a tour has two edges. For each row, add the two smallest positive entries. Add up the rows, then halve, because each edge gets counted from both ends.
+\[\frac{\overbrace{(360+800)}^{C}+\overbrace{(570+590)}^{G}+\overbrace{(590+1210)}^{M}+\overbrace{(1540+2080)}^{D}+\overbrace{(360+570)}^{B}}{2}=\frac{8670}{2}=\mathbf{4335}\]
+No tour can cost less than 4335 km. The bound need not match a real tour: here Bangalore is used three times. \src{O12, T 23:13}
+
+\textbf{Updating the bound} \src{O14--O15, T 18:25}
+\begin{itemize}
+\item \textbf{Include an edge:} in \emph{both} its rows, replace the larger unforced value. Including CM: C becomes $360+1280$ and M becomes $590+1280$, giving $9220/2=4610$.
+\item \textbf{Include MB as well:} M becomes $1210+1280$ and B becomes $360+1210$, giving $10480/2=5240$.
+\item \textbf{Rule out a sub-tour:} CM, MB and CB would form a closed loop of three cities. So CB must go. Replace 360 by 800 in row C and by 570 in row B, giving $11130/2=\mathbf{5565}$.
+\item \textbf{Exclude an edge:} in both its rows, use the next smallest entry.
+\end{itemize}
+You can tighten further by refusing a third edge at any city. \src{O9}
+
+\needspace{16\baselineskip}
+\subsection{The full run}
+At each step split on one edge: tours that include it, and tours that exclude it (written $\lnot$).
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clYl@{}}\toprule
+\textbf{Step} & \textbf{Set refined (bound)} & \textbf{Two new sets} & \textbf{Smallest on OPEN}\\\midrule
+1 & All tours (4335) & CB: 4335; \quad $\lnot$CB: 5220 & 4335\\
+2 & CB (4335) & CB,BG: 4575; \quad CB,$\lnot$BG: 4770 & 4575\\
+3 & CB,BG (4575) & CB,BG,GM: \textbf{5250}, a tour; \quad CB,BG,$\lnot$GM: 5830, a tour & 4770\\
+4 & CB,$\lnot$BG (4770) & with GM: 4770; \quad with $\lnot$GM: 5990 & 4770\\
+5 & CB,$\lnot$BG,GM (4770) & with GD: 5410; \quad with $\lnot$GD: 5724, a tour & 5220\\
+6 & $\lnot$CB (5220) & $\lnot$CB,BG: 5220; \quad $\lnot$CB,$\lnot$BG: 6267 & 5220\\
+7 & $\lnot$CB,BG (5220) & with GM: 7064, a tour; \quad with $\lnot$GM: 5670 & \textbf{5250}\\
+8 & CB,BG,GM (5250) & fully refined: \textbf{stop} &\\\bottomrule
+\end{tabularx}\end{center}
+\src{O16--O23, T 23:13--35:15} The answer is \textbf{Chennai, Bangalore, Goa, Mumbai, Delhi, Chennai: 5250 km}.
+
+\textbf{What to notice}
+\begin{itemize}
+\item The 5250 tour is found at step 3 but not \emph{accepted} until step 8. At step 3, sets with bounds 4770 and 5220 might still hide something cheaper.
+\item After three edges such as CB, BG and GM, the rest is forced: M must go to D, and D to C. That is why the slides call the set fully refined early. \src{T 28:07}
+\item \added{} I listed all 12 possible tours in code. The cheapest costs 5250, the next 5724 and the dearest 7804.
+\end{itemize}
+\begin{warn}{Two bounds change part-way through the slides}
+\begin{itemize}
+\item \textbf{CB, $\lnot$BG, $\lnot$GM} is 5990 on slides O19--O21, then \textbf{7380} on O22--O23. Only one tour fits: C, B, M, D, G, and it costs 5990. A lower bound cannot exceed that, so \textbf{7380 is wrong}. Use 5990.
+\item \textbf{CB, $\lnot$BG, GM, GD} is 5410, then \textbf{6430}. Both are valid. 5410 is the simple row bound, and 6430 is the real cost of the best tour in the set.
+\end{itemize}
+Neither affects the result, since both are above 5250.
+\end{warn}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Forgetting to halve the total.
+\item Changing only one row when an edge is included or excluded. It affects two cities.
+\item Stopping when the first complete tour appears. Stop only when it is \emph{picked} as the smallest.
+\item Using an estimate that can be too high. Then a set containing the best tour may be pruned.
+\end{itemize}
+
+\newpage
+\section{Lecture 5.2: Shortest path with Branch and Bound}
+\begin{idea}
+In a state space, Branch and Bound \textbf{extends the cheapest partial path}. It is guaranteed to find the cheapest path but keeps many paths to the same node. \textbf{Dijkstra's algorithm} keeps only the best one. Neither has any sense of direction. \src{O30, O35, O43}
+\end{idea}
+\textbf{Link to the previous lecture.} The TSP example \emph{refined} sets of solutions. Here a partial solution is a path that we \emph{extend}. The strategy is unchanged. \src{O28}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Partial path & A route that has not arrived yet & A path from $S$ to some node, with its actual cost \src{O31}\\
+White node & Not settled & A node whose best path may still improve \src{O35}\\
+Black node & Settled & A node whose cheapest path is known; it is on CLOSED \src{O35, A51}\\
+Relaxation & ``Is it cheaper through me?'' & Checking whether a new black node gives its neighbours a cheaper path \src{O35}\\
+Parent pointer & Where the best route came from & A link from each node to the previous node on its best path\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Branch and Bound on paths}
+The estimated cost of a full solution is simply the \emph{actual cost of the partial path}. The rest of the way is ignored, which is the same as assuming it is free. \src{O30, T 04:33}
+
+\begin{center}
+\begin{minipage}{0.42\linewidth}\centering
+\begin{tikzpicture}[x=0.95cm,y=0.9cm,w/.style={fill=white,inner sep=1.5pt,font=\footnotesize}]
+\node[nd,draw=ink,very thick] (S) at (1.6,4.2){S};\node[nd] (A) at (0,2.8){A};\node[nd] (B) at (1.6,2.8){B};\node[nd] (C) at (4,2.8){C};\node[nd] (D) at (0.9,1.3){D};\node[nd] (E) at (1.1,0){E};\node[nd,draw=goalc,very thick] (G) at (3,0.5){G};
+\draw (S)--(A) node[w,midway]{6};\draw[goalc,very thick] (S)--(B) node[w,midway]{3};\draw (S)--(C) node[w,midway]{8};\draw (A)--(B) node[w,midway]{2};\draw (A)--(D) node[w,midway]{4};\draw[goalc,very thick] (B)--(D) node[w,midway]{4};\draw (C)--(G) node[w,midway]{8};\draw[goalc,very thick] (D)--(G) node[w,midway]{6};\draw (D)--(E) node[w,midway]{3};\draw (E)--(G) node[w,midway]{4};
+\end{tikzpicture}\end{minipage}
+\begin{minipage}{0.42\linewidth}\small
+\begin{tabular}{@{}cl@{}}\toprule $N$ & \MoveGen$(N)$\\\midrule S&(A, B, C)\\A&(S, B, D)\\B&(S, A, D)\\C&(S, G)\\D&(A, B, G, E)\\E&(D, G)\\G&(C, D, E)\\\bottomrule\end{tabular}\end{minipage}
+\end{center}
+\textbf{Trace} \src{O29--O34, T 05:19}. The slides allow paths to revisit nodes. The lecturer suggests dropping such paths, and this trace does so. \src{T 07:02}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}clp{4.1cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Path picked} & \textbf{New paths} & \textbf{OPEN after} (cheapest first)\\\midrule
+1 & S (0) & SA 6, SB 3, SC 8 & SB 3, SA 6, SC 8\\
+2 & SB (3) & SBA 5, SBD 7 & SBA 5, SA 6, SBD 7, SC 8\\
+3 & SBA (5) & SBAD 9 & SA 6, SBD 7, SC 8, SBAD 9\\
+4 & SA (6) & SAB 8, SAD 10 & SBD 7, SC 8, SAB 8, SBAD 9, SAD 10\\
+5 & SBD (7) & SBDA 11, SBDG 13, SBDE 10 & SC 8, SAB 8, SBAD 9, SAD 10, SBDE 10, SBDA 11, SBDG 13\\
+6 & SC (8) & SCG 16 & SAB 8, SBAD 9, SAD 10, SBDE 10, SBDA 11, SBDG 13, SCG 16\\
+7 & SAB (8) & SABD 12 & SBAD 9, SAD 10, SBDE 10, SBDA 11, SABD 12, SBDG 13, SCG 16\\
+8 & SBAD (9) & SBADG 15, SBADE 12 & SAD 10, SBDE 10, SBDA 11, SABD 12, SBADE 12, SBDG 13, SBADG 15, SCG 16\\
+9 & SAD (10) & SADB 14, SADG 16, SADE 13 & SBDE 10, SBDA 11, SABD 12, SBADE 12, SBDG 13, SADE 13, SADB 14, SBADG 15, SCG 16, SADG 16\\
+10 & SBDE (10) & SBDEG 14 & SBDA 11, SABD 12, SBADE 12, SBDG 13, SADE 13, SADB 14, SBDEG 14, SBADG 15, SCG 16, SADG 16\\
+11 & SBDA (11) & none & SABD 12, SBADE 12, SBDG 13, SADE 13, SADB 14, SBDEG 14, SBADG 15, SCG 16, SADG 16\\
+12 & SABD (12) & SABDG 18, SABDE 15 & SBADE 12, SBDG 13, SADE 13, SADB 14, SBDEG 14, SBADG 15, SABDE 15, SCG 16, SADG 16, SABDG 18\\
+13 & SBADE (12) & SBADEG 16 & SBDG 13, SADE 13, SADB 14, SBDEG 14, SBADG 15, SABDE 15, SCG 16, SADG 16, SBADEG 16, SABDG 18\\
+14 & SBDG (13) & \multicolumn{2}{l}{\textbf{goal}: cheapest path}\\
+\bottomrule\end{tabularx}\end{center}
+The answer is $S,B,D,G$ with cost \textbf{13}. Notice that G joins OPEN with cost 13 at step 5, and again with cost 16 at step 6. It is accepted only at step 14, after everything cheaper has been tried.
+
+\added{} \textbf{The waste.} D is reached by four different paths, costing 7, 9, 10 and 12, and all four are extended. If loops are allowed, as on the slides, the search picks 30 paths instead of 14.
+
+\needspace{18\baselineskip}
+\subsection{Dijkstra's algorithm}
+Keep one entry per node: its best known cost and its parent. The slides describe it in words \src{O35}. Written out \added:
+\begin{algorithmic}[1]
+\Function{Dijkstra}{$S$, $G$}
+\State cost of every node $\gets\infty$; \quad cost($S$) $\gets0$; \quad colour every node white
+\While{some white node has finite cost}
+ \State $N\gets$ the cheapest white node; \quad colour $N$ black
+ \If{$N=G$} \Return the path traced through parent pointers \EndIf
+ \For{each neighbour $M$ of $N$}
+  \If{cost($N$) $+\,k(N,M)<$ cost($M$)}
+   \State cost($M$) $\gets$ cost($N$) $+\,k(N,M)$; \quad parent($M$) $\gets N$
+  \EndIf
+ \EndFor
+\EndWhile
+\EndFunction
+\end{algorithmic}
+$k(N,M)$ is the cost of the edge from $N$ to $M$. The original algorithm finds the cheapest paths to \emph{all} nodes; we stop at the goal. \src{T 11:19}
+
+\textbf{Trace} \src{O36--O42, T 13:02}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($g$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $g$\\\midrule
+0 & -- & start & S 0\\
+1 & S (0) & new: A 6, B 3, C 8 & B 3, A 6, C 8\\
+2 & B (3) & new: D 7; better: A 6$\to$5 & A 5, D 7, C 8\\
+3 & A (5) & none & D 7, C 8\\
+4 & D (7) & new: G 13, E 10 & C 8, E 10, G 13\\
+5 & C (8) & none & E 10, G 13\\
+6 & E (10) & none & G 13\\
+7 & G (13) & \textbf{goal} & path S, B, D, G, cost \textbf{13}\\
+\bottomrule\end{tabularx}\end{center}
+At step 2, the path to A improves from 6 (direct) to 5 (through B), so A's parent changes to B. The path to the goal is again $S,B,D,G$ with cost 13, using 7 picks instead of 14.
+
+\textbf{A check the slide suggests} \src{O41}. If the edge CG cost less than 5, C would become the parent of G, because $8+k<13$.
+
+\subsection{Properties and comparison}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+& \textbf{Branch and Bound} & \textbf{Dijkstra} & \textbf{Best First Search}\\\midrule
+Looks & back, at cost so far & back, at cost so far & ahead, at $h$ only\\
+Keeps & every partial path & one best path per node & one path per node, never revised\\
+Cheapest path? & Yes & Yes & No\\
+Sense of direction? & No & No & Yes\\\bottomrule
+\end{tabularx}\end{center}
+\src{O43--O44, T 17:44--18:57} The lecturer's picture: ask Branch and Bound for a route from IIT Madras to Mahabalipuram, and it will explore the whole of Chennai before heading south. We want an algorithm that looks both back \emph{and} ahead.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Stopping when G first appears on OPEN.
+\item Not updating the \emph{parent} when a cheaper path is found.
+\item Using Dijkstra with negative edge costs. A black node might then improve later, and the method fails.
+\end{itemize}
+\begin{warn}{A slip on slides O33 and O34}
+In the search tree, one child of D (cost 7) is labelled ``D'' with cost 11. A node is not its own neighbour. It should be \textbf{B}, with cost $7+4=11$.
+\end{warn}
+
+\newpage
+\section{Lecture 5.3: Algorithm A*}
+\begin{idea}
+A* picks the node with the lowest $\mathbf{f(n)=g(n)+h(n)}$: the known cost so far plus the estimated cost to go. It takes its look back from Branch and Bound, its single copy of each node from Dijkstra, and its look ahead from Best First Search. \src{A4, A8--A9}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 5.2 ended with one kind of algorithm that is optimal but directionless, and another that has direction but is not optimal. A* combines them. It was published by Hart, Nilsson and Raphael in 1968. \src{A2}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+$g(n)$ & What you have spent so far & Actual cost of the path \emph{found} from $S$ to $n$ \src{A9}\\
+$h(n)$ & What you guess is left & Estimated cost from $n$ to the goal \src{A9}\\
+$f(n)$ & Expected cost of the whole trip & $g(n)+h(n)$: estimated cost of a solution through $n$\\
+$k(N,M)$ & Price of one step & Cost of the edge from $N$ to $M$\\
+Propagating an improvement & Passing on the good news & Updating the $g$ values of a CLOSED node's descendants \src{A13}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{36\baselineskip}
+\subsection{The algorithm}
+\begin{algorithmic}[1]
+\Function{A*}{$S$}
+\State default value of $g$ for every node is $+\infty$
+\State parent($S$) $\gets$ \textbf{null}; \quad $g(S)\gets0$; \quad $f(S)\gets g(S)+h(S)$
+\State OPEN $\gets S:[\,]$; \quad CLOSED $\gets$ \textbf{empty list}
+\While{OPEN \textbf{is not empty}}
+ \State $N\gets$ remove node with lowest $f$ value from OPEN
+ \State add $N$ to CLOSED
+ \If{\Call{GoalTest}{$N$} = \textsc{true}} \Return \Call{ReconstructPath}{$N$} \EndIf
+ \For{each neighbour $M\in$ \Call{MoveGen}{$N$}}
+  \If{$g(N)+k(N,M)<g(M)$} \Comment{better path found?}
+   \State parent($M$) $\gets N$
+   \State $g(M)\gets g(N)+k(N,M)$; \quad $f(M)\gets g(M)+h(M)$
+   \If{$M\in$ OPEN} \textbf{continue} \Comment{Case 2}
+   \ElsIf{$M\in$ CLOSED} \Call{Propagate-Improvement}{$M$} \Comment{Case 3}
+   \Else\ add $M$ to OPEN \Comment{Case 1: $M$ is new}
+   \EndIf
+  \EndIf
+ \EndFor
+\EndWhile
+\State \Return \textbf{empty list}
+\EndFunction
+\Statex
+\Function{Propagate-Improvement}{$M$}
+\For{each neighbour $X\in$ \Call{MoveGen}{$M$}}
+ \If{$g(M)+k(M,X)<g(X)$}
+  \State parent($X$) $\gets M$; \quad $g(X)\gets g(M)+k(M,X)$; \quad $f(X)\gets g(X)+h(X)$
+  \If{$X\in$ CLOSED} \Call{Propagate-Improvement}{$X$} \EndIf
+ \EndIf
+\EndFor
+\EndFunction
+\end{algorithmic}
+\src{A12--A13; some assignments share a line here} OPEN is a priority queue on $f$. The path is rebuilt from parent pointers, not from CLOSED. \src{T 08:07}
+
+\subsection{The three cases}
+Starting every $g$ at $+\infty$ lets one test handle all three cases:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+\textbf{Neighbour $M$ is} & \textbf{What it means} & \textbf{What to do}\\\midrule
+1. New & Never seen, so $g(M)=\infty$ & Set parent, $g$ and $f$; add to OPEN\\
+2. On OPEN & Seen but not picked, and a cheaper path has turned up & Update parent, $g$ and $f$\\
+3. On CLOSED & Already picked, and a cheaper path has still turned up & Update, then pass the saving on to its descendants\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why Dijkstra has no Case 3.} Dijkstra picks nodes in order of actual cost, so a black node's path is already the cheapest. A* picks by $f$, which includes a guess. A misleading $h$ can make A* pick a node before its best path is known. \src{T 08:07, A52}
+
+\subsection{A small example with Case 3 \texorpdfstring{\added}{[Added]}}
+\begin{center}
+\begin{tikzpicture}[x=1.5cm,y=1cm,w/.style={fill=white,inner sep=1.5pt,font=\footnotesize},q/.style={nd,minimum size=0.95cm,align=center,font=\scriptsize}]
+\node[q,draw=ink,very thick] (S) at (0,0){S\\$h$ 7};\node[q] (A) at (1.6,1.3){A\\$h$ 10};\node[q] (B) at (2,-0.2){B\\$h$ 2};\node[q] (C) at (4,-0.2){C\\$h$ 2};\node[q,draw=goalc,very thick] (G) at (6,0){G\\$h$ 0};
+\draw[-Latex] (S)--(A) node[w,midway]{2};\draw[-Latex] (S)--(B) node[w,midway]{5};\draw[-Latex] (A)--(B) node[w,midway]{1};\draw[-Latex] (B)--(C) node[w,midway]{3};\draw[-Latex] (C)--(G) node[w,midway]{6};
+\end{tikzpicture}\end{center}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f$\\\midrule
+0 & -- & start & S 7\\
+1 & S (7) & new: A 2, B 5 & B 7, A 12\\
+2 & B (7) & new: C 8 & C 10, A 12\\
+3 & C (10) & new: G 14 & A 12, G 14\\
+4 & A (12) & better: B 5$\to$3 (Case 3), C 8$\to$6 (Case 3), G 14$\to$12 & G 12\\
+5 & G (12) & \textbf{goal} & path S, A, B, C, G, cost \textbf{12}\\
+\bottomrule\end{tabularx}\end{center}
+A looks expensive ($f=12$), so B and C are picked first through the dear edge SB. When A is finally picked, it offers B a cost of 3 instead of 5. B is on CLOSED, so the saving of 2 is passed to C and then to G. The answer is $S,A,B,C,G$ with cost \textbf{12}. Without Case 3, A* would have reported 14.
+
+\needspace{34\baselineskip}
+\subsection{Python version \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+import math
+
+def a_star(start, move_gen, goal_test, h):
+    """move_gen(n) returns a dict {neighbour: edge cost}."""
+    g, parent = {start: 0}, {start: None}
+    open_set, closed = [start], set()
+
+    def improve(n):                          # relax every edge out of n
+        for m, cost in move_gen(n).items():
+            if g[n] + cost < g.get(m, math.inf):
+                g[m], parent[m] = g[n] + cost, n
+                if m in closed:
+                    improve(m)               # Case 3
+                elif m not in open_set:
+                    open_set.append(m)       # Case 1 (Case 2 needs no more)
+
+    while open_set:
+        n = min(open_set, key=lambda x: g[x] + h(x))
+        open_set.remove(n)
+        closed.add(n)
+        if goal_test(n):
+            path = []
+            while n is not None:
+                path.insert(0, n)
+                n = parent[n]
+            return path, g[path[-1]]
+        improve(n)
+    return [], math.inf
+\end{lstlisting}
+Pass \texttt{h = lambda n: 0} and it becomes Dijkstra's algorithm.
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Adding $h$ values along the path. Only $g$ accumulates; $h$ belongs to one node.
+\item Comparing $f$ values in the ``better path found?'' test. It compares $g$ values.
+\item Ignoring a neighbour because it is on CLOSED. That was right in Weeks 2 and 3, but not here.
+\end{itemize}
+\begin{warn}{A label that cannot be right on slide A14}
+The slide's example shows a CLOSED node with $g=74$ joined by an edge of cost 6 to an OPEN node with $g=94$. If that edge existed, the second node would already have $g=74+6=80$. The label is missing from the ``after'' picture, slide A15, and the values there (89 through the node with 67) fit only if the edge is much dearer. Ignore the 6. The other values on both slides agree with each other.
+\end{warn}
+
+\newpage
+\section{Lecture 5.4: A* in action}
+\begin{idea}
+On a 23-node map, Best First Search inspects few nodes but returns a route costing 195. A* inspects more and finds the \textbf{optimal route, costing 148}. A* looks forward and back at once, so it will leave a promising direction when the cost already spent there is too high. \src{A29, A47}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 5.3 gave the algorithm. This lecture runs it by hand.
+
+\subsection{The problem}
+Nodes sit on a grid of 10 km squares. I is the start and W the goal, with $h$ = Manhattan distance. The lecturer recommends Manhattan distance in exams, to avoid square roots. \src{A17--A20, T 02:04}
+\begin{center}
+\begin{tikzpicture}[x=1.62cm,y=1.2cm,w/.style={fill=white,inner sep=1pt,font=\scriptsize},q/.style={nd,minimum size=0.82cm,align=center,font=\scriptsize},c/.style={q,fill=ink!18}]
+\node[q] (A) at (0,6){A\\[-2pt]140};
+\node[c] (B) at (3,6){B\\[-2pt]110};
+\node[q] (C) at (4,6){C\\[-2pt]100};
+\node[q] (D) at (6,6){D\\[-2pt]80};
+\node[q] (E) at (1,5){E\\[-2pt]120};
+\node[c] (F) at (5,5){F\\[-2pt]80};
+\node[q] (G) at (8,5){G\\[-2pt]50};
+\node[c] (H) at (0,4){H\\[-2pt]120};
+\node[c,draw=ink,very thick] (I) at (2,4){I\\[-2pt]100};
+\node[c] (J) at (3,4){J\\[-2pt]90};
+\node[c] (K) at (4,4){K\\[-2pt]80};
+\node[c] (L) at (1,3){L\\[-2pt]100};
+\node[c] (M) at (5,3){M\\[-2pt]60};
+\node[q] (N) at (7,3){N\\[-2pt]40};
+\node[c] (O) at (0,2){O\\[-2pt]100};
+\node[c] (P) at (2,2){P\\[-2pt]80};
+\node[c] (Q) at (3,2){Q\\[-2pt]70};
+\node[q] (R) at (6,2){R\\[-2pt]40};
+\node[c] (S) at (1,1){S\\[-2pt]80};
+\node[q] (T) at (4,1){T\\[-2pt]50};
+\node[c] (U) at (2,0){U\\[-2pt]60};
+\node[c] (V) at (6,0){V\\[-2pt]20};
+\node[c,draw=goalc,very thick] (W) at (8,0){W\\[-2pt]0};
+\draw[black!55] (A)--(E) node[w,midway]{23};
+\draw[black!55] (A)--(H) node[w,midway]{22};
+\draw[black!55] (B)--(C) node[w,midway]{13};
+\draw[black!55] (B)--(E) node[w,midway]{33};
+\draw[black!55] (B)--(I) node[w,midway]{37};
+\draw[black!55] (B)--(K) node[w,midway]{35};
+\draw[black!55] (C)--(D) node[w,midway]{23};
+\draw[black!55] (C)--(F) node[w,midway]{24};
+\draw[black!55] (D)--(G) node[w,midway]{33};
+\draw[black!55] (E)--(I) node[w,midway]{29};
+\draw[black!55] (F)--(K) node[w,midway]{22};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]F.center)--([shift={(1.6pt,1.6pt)}]K.center) node[w,midway]{22};
+\draw[black!55] (F)--(M) node[w,midway]{21};
+\draw[black!55] (F)--(N) node[w,midway]{64};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]F.center)--([shift={(1.6pt,1.6pt)}]N.center) node[w,midway]{64};
+\draw[black!55] (G)--(N) node[w,midway]{33};
+\draw[black!55] (H)--(I) node[w,midway]{22};
+\draw[black!55] (H)--(O) node[w,midway]{23};
+\draw[black!55] (I)--(J) node[w,midway]{12};
+\draw[black!55] (I)--(L) node[w,midway]{22};
+\draw[ink,line width=2pt] (I)--(P) node[w,midway]{21};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]I.center)--([shift={(1.6pt,1.6pt)}]P.center) node[w,midway]{21};
+\draw[black!55] (J)--(K) node[w,midway]{12};
+\draw[black!55] (K)--(M) node[w,midway]{21};
+\draw[black!55] (K)--(Q) node[w,midway]{33};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]K.center)--([shift={(1.6pt,1.6pt)}]Q.center) node[w,midway]{33};
+\draw[black!55] (L)--(O) node[w,midway]{23};
+\draw[black!55] (L)--(P) node[w,midway]{21};
+\draw[black!55] (N)--(R) node[w,midway]{21};
+\draw[black!55] (N)--(W) node[w,midway]{43};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]N.center)--([shift={(1.6pt,1.6pt)}]W.center) node[w,midway]{43};
+\draw[ink,line width=2pt] (O)--(P) node[w,midway]{22};
+\draw[ink,line width=2pt] (O)--(S) node[w,midway]{21};
+\draw[black!55] (P)--(Q) node[w,midway]{12};
+\draw[warnc,line width=1.4pt,dashed] ([shift={(1.6pt,1.6pt)}]P.center)--([shift={(1.6pt,1.6pt)}]Q.center) node[w,midway]{12};
+\draw[black!55] (R)--(T) node[w,midway]{32};
+\draw[black!55] (R)--(W) node[w,midway]{44};
+\draw[ink,line width=2pt] (S)--(U) node[w,midway]{21};
+\draw[black!55] (T)--(U) node[w,midway]{35};
+\draw[black!55] (T)--(V) node[w,midway]{33};
+\draw[ink,line width=2pt] (U)--(V) node[w,midway]{41};
+\draw[ink,line width=2pt] (V)--(W) node[w,midway]{22};
+\node[q] (A) at (0,6){A\\[-2pt]140};
+\node[c] (B) at (3,6){B\\[-2pt]110};
+\node[q] (C) at (4,6){C\\[-2pt]100};
+\node[q] (D) at (6,6){D\\[-2pt]80};
+\node[q] (E) at (1,5){E\\[-2pt]120};
+\node[c] (F) at (5,5){F\\[-2pt]80};
+\node[q] (G) at (8,5){G\\[-2pt]50};
+\node[c] (H) at (0,4){H\\[-2pt]120};
+\node[c,draw=ink,very thick] (I) at (2,4){I\\[-2pt]100};
+\node[c] (J) at (3,4){J\\[-2pt]90};
+\node[c] (K) at (4,4){K\\[-2pt]80};
+\node[c] (L) at (1,3){L\\[-2pt]100};
+\node[c] (M) at (5,3){M\\[-2pt]60};
+\node[q] (N) at (7,3){N\\[-2pt]40};
+\node[c] (O) at (0,2){O\\[-2pt]100};
+\node[c] (P) at (2,2){P\\[-2pt]80};
+\node[c] (Q) at (3,2){Q\\[-2pt]70};
+\node[q] (R) at (6,2){R\\[-2pt]40};
+\node[c] (S) at (1,1){S\\[-2pt]80};
+\node[q] (T) at (4,1){T\\[-2pt]50};
+\node[c] (U) at (2,0){U\\[-2pt]60};
+\node[c] (V) at (6,0){V\\[-2pt]20};
+\node[c,draw=goalc,very thick] (W) at (8,0){W\\[-2pt]0};
+\end{tikzpicture}\end{center}
+Each circle shows the name and $h$. I have drawn the roads as straight lines. Shaded nodes are the ones A* picks. The thick blue path is A*'s, and the dashed orange one is Best First Search's.
+
+\subsection{Best First Search on this map}
+It picks I, P, Q, K, M, F, N, W: \textbf{8 nodes}, counting the goal. The path is $I,P,Q,K,F,N,W$ and costs $21+12+33+22+64+43=\mathbf{195}$. It ignores the expensive 64 and 43 km roads because it never looks at $g$. Hill climbing would stop at Q, with $h=70$. \src{A21--A29, T 05:54}
+
+\begin{warn}{The slides count nodes in two ways}
+Slide A29 says Best First Search inspected 8 nodes, which \emph{includes} the goal. Slide A47 says A* inspected 14, which \emph{leaves it out}. Counted the same way, it is 8 against \textbf{15}. In an exam, say whether you are counting the goal.
+\end{warn}
+\subsection{A* on this map}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f$\\\midrule
+0 & -- & start & I 100\\
+1 & I (100) & new: B 37, E 29, H 22, J 12, L 22, P 21 & P 101, J 102, L 122, H 142, B 147, E 149\\
+2 & P (101) & new: O 43, Q 33 & J 102, Q 103, L 122, H 142, O 143, B 147, E 149\\
+3 & J (102) & new: K 24 & Q 103, K 104, L 122, H 142, O 143, B 147, E 149\\
+4 & Q (103) & none & K 104, L 122, H 142, O 143, B 147, E 149\\
+5 & K (104) & new: F 46, M 45 & M 105, L 122, F 126, H 142, O 143, B 147, E 149\\
+6 & M (105) & none & L 122, F 126, H 142, O 143, B 147, E 149\\
+7 & L (122) & none & F 126, H 142, O 143, B 147, E 149\\
+8 & F (126) & new: C 70, N 110 & H 142, O 143, B 147, E 149, N 150, C 170\\
+9 & H (142) & new: A 44 & O 143, B 147, E 149, N 150, C 170, A 184\\
+10 & O (143) & new: S 64 & S 144, B 147, E 149, N 150, C 170, A 184\\
+11 & S (144) & new: U 85 & U 145, B 147, E 149, N 150, C 170, A 184\\
+12 & U (145) & new: T 120, V 126 & V 146, B 147, E 149, N 150, C 170, T 170, A 184\\
+13 & V (146) & new: W 148 & B 147, W 148, E 149, N 150, C 170, T 170, A 184\\
+14 & B (147) & better: C 70$\to$50 & W 148, E 149, C 150, N 150, T 170, A 184\\
+15 & W (148) & \textbf{goal} & path I, P, O, S, U, V, W, cost \textbf{148}\\
+\bottomrule\end{tabularx}\end{center}
+\src{A31--A47} The path is $I,P,O,S,U,V,W$, costing $21+22+21+21+41+22=\mathbf{148}$.
+
+\textbf{Points to follow in the trace}
+\begin{itemize}
+\item \textbf{Step 3.} A* picks J ($f=102$) although Q has a lower $h$. Best First Search would go to Q. \src{A34}
+\item \textbf{Steps 9 to 13.} After N appears with $f=150$, the search turns back to H and O, then follows the southern route. N is close to the goal, but the 64 km road makes it expensive.
+\item \textbf{Step 14.} W is on OPEN with $f=148$, but B has 147, so A* must check B first. It finds a better path to C, from 170 down to 150 (Case 2). That does not help reach W. \src{A45--A46}
+\item \textbf{Step 15.} W is now the cheapest, so A* stops.
+\end{itemize}
+
+\subsection{The exercise: Dijkstra on the same graph}
+The slide leaves this as an exercise \src{A48}. My solution, by code \added:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYcc@{}}\toprule
+\textbf{Algorithm} & \textbf{Order picked} & \textbf{Picked} & \textbf{Cost}\\\midrule
+Best First & I P Q K M F N W & 8 & 195\\
+A*, Manhattan & I P J Q K M L F H O S U V B W & 15 & \textbf{148}\\
+A*, Euclidean & I J K P Q M L F H E B C O S D N A U V W & 20 & \textbf{148}\\
+Dijkstra ($h=0$) & I J P H L K E Q B O A M F C S D U G N T V R W & 23 & \textbf{148}\\\bottomrule
+\end{tabularx}\end{center}
+Dijkstra picks \emph{every} node before the goal. The table also previews Lecture 5.6: the larger the heuristic (without overestimating), the less the search. Manhattan distance is never less than Euclidean distance, and here it saves five picks.
+
+\textbf{Try it.} The Week 5 app, \texttt{astar\_stepper.html}, runs all three algorithms on this graph and lets you change the heuristic.
+
+\newpage
+\section{Lecture 5.5: Admissibility of A*}
+\begin{idea}
+An algorithm is \textbf{admissible} if it is guaranteed to return an optimal solution whenever a solution exists. A* is admissible if the branching factor is finite, every edge costs more than some small $\varepsilon>0$, and the heuristic \textbf{never overestimates}: $h(n)\le h^*(n)$. \src{A53, A58}
+\end{idea}
+\textbf{Link to the previous lecture.} A* found the best route on one map. Will it always? Case 3 is a reason for doubt: A* can pick a node before knowing its best path. \src{A52}
+
+\subsection{Key terms}
+The star marks a true, optimal value. These are unknown in practice and used only for analysis. \src{A53, T 04:39}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+$g^*(n)$ & Cheapest possible way to reach $n$ & Optimal cost from $S$ to $n$\\
+$h^*(n)$ & Cheapest possible way on from $n$ & Optimal cost from $n$ to the goal\\
+$f^*(n)$ & Cheapest trip that passes through $n$ & $g^*(n)+h^*(n)$\\
+$f^*(S)$ & The best answer there is & Cost of an optimal solution\\
+Admissible heuristic & An optimist: never too high & $h(n)\le h^*(n)$ for every $n$\\\bottomrule
+\end{tabularx}\end{center}
+Always $g^*(n)\le g(n)$, because the path found so far may not be the best. \src{A53}
+
+\subsection{Overestimate or underestimate?}
+A* is one step from the goal, with P and Q on OPEN. Going through P is best, at 130. Both heuristics below \emph{wrongly} think Q is closer. \src{A55--A57, T 08:43--14:38}
+\begin{center}
+\begin{tikzpicture}[x=1.5cm,y=0.8cm,w/.style={fill=white,inner sep=1.5pt,font=\footnotesize}]
+\node[nd] (S) at (0,0){S};\node[nd] (P) at (2.2,1){P};\node[nd] (Q) at (2.2,-1){Q};\node[nd,draw=goalc,very thick] (G) at (4.4,0){G};
+\draw (S)--(P) node[w,midway]{100};\draw (S)--(Q) node[w,midway]{100};\draw[goalc,very thick] (P)--(G) node[w,midway]{30};\draw (Q)--(G) node[w,midway]{40};
+\end{tikzpicture}\end{center}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+& \textbf{Overestimating}: $h(P)=60$, $h(Q)=50$ & \textbf{Underestimating}: $h(P)=20$, $h(Q)=15$\\\midrule
+First & $f(P)=160$, $f(Q)=150$: pick Q & $f(P)=120$, $f(Q)=115$: pick Q\\
+G joins OPEN & $f(G)=140$ & $f(G)=140$\\
+Next & $140<160$: pick G and stop & $120<140$: pick P, which improves G to 130\\
+Result & \textbf{140, not optimal} & \textbf{130, optimal}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The lesson.} Both heuristics are wrong. The overestimate made P look worse than a finished path, so P was never tried. An underestimate can waste effort, but it never hides a better path.
+
+\textbf{The extremes} \src{T 07:02}. If $h(n)=0$, A* becomes Branch and Bound: admissible but slow. If $h=h^*$, it would head straight for the goal, but such a function is not normally available.
+
+\subsection{The three conditions}
+\begin{enumerate}
+\item \textbf{Finite branching factor.} Otherwise the neighbours of one node could never all be generated. The graph itself may be infinite.
+\item \textbf{Every edge costs more than some constant $\varepsilon>0$.} ``Positive'' is not enough. With costs $1,\frac12,\frac14,\dots$ an endless path costs only 2 in total, and A* could follow it for ever. The slides credit this point to Arvind Narayanan, then a student in the class.
+\item \textbf{$h(n)\le h^*(n)$ for all $n$.} The heuristic underestimates, or is exact.
+\end{enumerate}
+\src{A58, T 17:12}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Saying that A* with an overestimating $h$ \emph{never} finds the optimal path. It may, but there is no guarantee.
+\item Thinking that an admissible $h$ must rank nodes correctly. In the example it did not.
+\item Checking $h$ against single edges only. Admissibility compares $h(n)$ with the cheapest \emph{whole path} to the goal.
+\end{itemize}
+
+\newpage
+\section{Lecture 5.6: Proof of admissibility}
+\begin{idea}
+Six short lemmas show that A* stops, that it finds a path if there is one, that the path is optimal, and that a \textbf{more informed} heuristic never makes it expand more nodes. The key fact is Lemma 2: until A* stops, OPEN always holds a node of the optimal path with $f\le f^*(S)$. \src{A59--A70}
+\end{idea}
+\textbf{Link to the previous lecture.} The three conditions of Lecture 5.5 are assumed throughout. Look for where each is used.
+
+\subsection{L1: A* always terminates on a finite graph}
+\begin{enumerate}
+\item Each cycle picks one node from OPEN and puts it on CLOSED. \emph{(The algorithm.)}
+\item A node on CLOSED never returns to OPEN. \emph{(Case 3 updates it where it is.)}
+\item There are finitely many nodes, so there are finitely many cycles. \hfill$\blacksquare$
+\end{enumerate}
+If no path exists, A* correctly reports that. \src{A60} Step 2 is implicit on the slide.
+
+\subsection{L2: OPEN always contains a node \texorpdfstring{$n'$}{n'} on an optimal path, with \texorpdfstring{$f(n')\le f^*(S)$}{f(n') <= f*(S)}}
+Suppose a path to the goal exists. Let $(S,n_1,n_2,\dots,G)$ be an optimal path. \src{A61--A63}
+
+\textbf{Part 1: such a node exists.} At the start, $S$ is on OPEN. Whenever a node of the path is removed, its successor is generated. Once $G$ is removed, A* has stopped. So until then some node of the path is on OPEN. Let $n'$ be the \emph{first} such node.
+
+\textbf{Part 2: its $f$ value is small.}
+\begin{align*}
+f(n')&=g(n')+h(n')&&\text{definition}\\
+&=g^*(n')+h(n')&&\text{A* has reached $n'$ along the optimal path}\\
+&\le g^*(n')+h^*(n')&&\text{$h$ never overestimates}\\
+&=f^*(n')&&\text{definition}\\
+&=f^*(S)&&\text{$n'$ is on an optimal path}\tag*{$\blacksquare$}
+\end{align*}
+\added{} \emph{Why is $g(n')=g^*(n')$?} The slide says only that $n'$ is on the optimal path. The choice of the \emph{first} such node matters. All the earlier nodes of the path are on CLOSED, and any improvement to them has been passed along by Case 3. So the cheapest route to $n'$ is known.
+
+\subsection{L3: A* finds a path if one exists, even in an infinite graph}
+\begin{enumerate}
+\item Each extension of a path adds more than $\varepsilon$ to $g$. \emph{(Condition 2.)}
+\item So a path cheaper than the cost of a solution can have only a limited number of edges.
+\item Each node has finitely many neighbours, so there are finitely many such paths. \emph{(Condition 1.)}
+\item After those are used up, the path to the goal is the cheapest left, and A* picks it. \hfill$\blacksquare$
+\end{enumerate}
+\src{A64, T 05:30}
+
+\subsection{L4: the path found is optimal}
+By contradiction. \src{A65, T 08:00}
+\begin{enumerate}
+\item \textbf{Assume} A* stops by picking a goal $G'$ with $g(G')>f^*(S)$.
+\item At that moment OPEN also held a node $n'$ with $f(n')\le f^*(S)$. \emph{(L2.)}
+\item $f(G')=g(G')$, since $h(G')=0$. So $f(n')\le f^*(S)<f(G')$.
+\item A* picks the lowest $f$, so it would have picked $n'$, not $G'$. Contradiction. \hfill$\blacksquare$
+\end{enumerate}
+
+\subsection{L5: every node A* picks has \texorpdfstring{$f(n)\le f^*(S)$}{f(n) <= f*(S)}}
+When A* picked $n$, the node $n'$ of L2 was also on OPEN, or was $n$ itself. A* chose the lowest $f$, so $f(n)\le f(n')\le f^*(S)$. \hfill$\blacksquare$ \src{A66}
+
+\added{} You can see this in the trace in Lecture 5.4: every picked node has $f\le148$.
+
+\subsection{L6: a more informed heuristic means less search}
+Let $A_1$ and $A_2$ be admissible versions of A* using $h_1$ and $h_2$, with $h_2(n)>h_1(n)$ for all $n$. We say $h_2$ is \textbf{more informed}: it is closer to $h^*$. \src{A67}
+
+\textbf{Claim:} every node expanded by $A_2$ is also expanded by $A_1$. \textbf{Proof} by induction on depth. \src{A68--A70}
+\begin{enumerate}
+\item \textbf{Basis.} Both expand $S$.
+\item \textbf{Hypothesis.} The claim holds for all nodes up to depth $K$.
+\item \textbf{Assume the opposite at depth $K+1$:} some node $L$ is expanded by $A_2$, but $A_1$ stops without expanding it.
+\item $A_2$ picked $L$, so by L5, $g_2(L)+h_2(L)\le f^*(S)$. Hence
+\[h_2(L)\le f^*(S)-g_2(L).\tag{1}\]
+\item $A_1$ stopped without picking $L$, so $f^*(S)\le f_1(L)=g_1(L)+h_1(L)$. Otherwise $L$ would have been picked before the goal.
+\item $g_1(L)\le g_2(L)$. By the hypothesis, $A_1$ has expanded every node up to depth $K$ that $A_2$ has, so it knows a path to $L$ at least as good. Hence
+\[f^*(S)-g_2(L)\le h_1(L).\tag{2}\]
+\item From (1) and (2), $h_2(L)\le h_1(L)$. This contradicts $h_2(n)>h_1(n)$. \hfill$\blacksquare$
+\end{enumerate}
+\textbf{What it means.} Both versions find an optimal path, but $A_2$ searches no more than $A_1$. This is the TSP lesson again: higher lower bounds prune more. \src{T 13:06}
+
+\added{} \emph{Two cautions.} Strict inequality cannot hold at the goal, where both are 0, so read it as ``for all non-goal nodes''. And ``faster'' here means fewer nodes; a heuristic that is slow to compute could still take longer overall.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Lemma} & \textbf{Says} & \textbf{Uses}\\\midrule
+L1 & Stops on finite graphs & Finite number of nodes\\
+L2 & OPEN holds $n'$ with $f(n')\le f^*(S)$ & $h\le h^*$\\
+L3 & Finds a path if one exists & Finite branching, edges $>\varepsilon$\\
+L4 & The path is optimal & L2\\
+L5 & Picked nodes have $f\le f^*(S)$ & L2\\
+L6 & More informed, less search & L5 and induction\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Next.} Week 6 looks at variations of A* that save time or space, sometimes by giving up admissibility. \src{A71, T 25:38}
+
+\newpage
+\section{Week 5: comparing the algorithms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l YYYY@{}}\toprule
+& \textbf{Best First} & \textbf{Branch and Bound} & \textbf{Dijkstra} & \textbf{A*}\\\midrule
+Picks lowest & $h$ & cost of partial path & $g$ & $f=g+h$\\
+Copies of a node & one & one per path & one, best path & one, best path\\
+Revisits CLOSED? & no & no CLOSED needed & never improves & yes, Case 3\\
+Optimal? & no & \textbf{yes} & \textbf{yes} & \textbf{yes}, if $h\le h^*$\\
+Direction? & yes & no & no & yes\\
+Cost on the map & 195 & 148 & 148 & 148\\
+Nodes picked & 8 & more than Dijkstra & 23 & 15\\
+Use it when & any solution will do, fast & partial solutions are sets, as in TSP & no heuristic, or you want paths to all nodes & you want the best path and have a good $h$\\\bottomrule
+\end{tabularx}\end{center}
+The last row is partly \added.
+
+\textbf{One family.} \added{} Take A* and change the heuristic:
+\begin{center}\small\begin{tabular}{@{}lll@{}}\toprule
+$h=0$ & Dijkstra & optimal, most search\\
+$0<h\le h^*$ & A* & optimal, less search as $h$ grows\\
+$h=h^*$ & perfect knowledge & optimal, almost no wasted search\\
+$h>h^*$ somewhere & A* without a guarantee & may be faster, may miss the best path\\\bottomrule\end{tabular}\end{center}
+On the lecture's map, doubling the Manhattan distance picks only 9 nodes but returns a path costing \textbf{153}. \added
+
+\newpage
+\section{Week 5: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Strategy.} Refine the best-looking partial solution till the best solution is fully refined. Accept a goal when it is \emph{picked}, not when it is generated.
+
+\textbf{TSP lower bound.} For each city add its two smallest edges; sum; \textbf{halve}. Include an edge: force it in both rows. Exclude: use the next smallest in both rows. No sub-tours, no third edge at a city.
+
+\textbf{Dijkstra.} Cheapest white node turns black; relax its neighbours; update the parent. Never improves a black node.
+
+\textbf{A*}\quad $f(n)=g(n)+h(n)$. For each neighbour $M$ of $N$, if $g(N)+k(N,M)<g(M)$, set parent, $g$ and $f$, then:
+\begin{itemize}
+\item Case 1, new: add to OPEN.
+\item Case 2, on OPEN: nothing more to do.
+\item Case 3, on CLOSED: propagate the improvement to its descendants.
+\end{itemize}
+\textbf{Star values are optimal.} $g^*\le g$ always. $f^*(S)$ is the cost of the best solution.
+
+\textbf{A* is admissible if}
+\begin{itemize}
+\item the branching factor is finite;
+\item every edge costs more than some $\varepsilon>0$ (otherwise $1+\frac12+\frac14+\cdots=2$);
+\item $h(n)\le h^*(n)$ for all $n$.
+\end{itemize}
+\textbf{Lemmas}
+\begin{itemize}
+\item \textbf{L1} Terminates on finite graphs: one node moves to CLOSED each cycle.
+\item \textbf{L2} OPEN holds $n'$ on the optimal path with $f(n')=g^*(n')+h(n')\le g^*(n')+h^*(n')=f^*(S)$.
+\item \textbf{L3} Finds a path if one exists: only finitely many paths are cheaper.
+\item \textbf{L4} Optimal: picking $G'$ with $g(G')>f^*(S)$ would mean ignoring $n'$, which has lower $f$.
+\item \textbf{L5} Every picked node has $f(n)\le f^*(S)$.
+\item \textbf{L6} If $h_2>h_1$, then $A_1$ expands every node $A_2$ does.
+\end{itemize}
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item forgetting to halve the TSP bound;
+\item stopping when the goal is first generated;
+\item skipping a cheaper path to a node on CLOSED in A*;
+\item writing $h\ge h^*$ for admissibility. It is $\le$: \textbf{under}estimate.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} OPEN holds P ($g=40$, $h=28$), Q ($g=55$, $h=15$) and R ($g=30$, $h=50$). Which node is picked next by (a) Dijkstra, (b) Best First Search, (c) A*?
+\item \textbf{(Easy)} Four cities have distances AB 10, AC 15, AD 20, BC 35, BD 25, CD 30. Find the row lower bound and the optimal tour.
+\item \textbf{(Easy)} $h_1$ and $h_2$ are both admissible. Which of these must be admissible? (a) $\max(h_1,h_2)$; (b) $h_1+h_2$; (c) $h_1/2$; (d) $h=0$. Which admissible one is best for A*?
+\item \textbf{(Medium)} Run Dijkstra's algorithm from S to G. Edges, usable both ways: SA 4, SB 2, AB 1, AC 5, BC 8, BD 10, CD 2, CG 8, DG 3.
+\item \textbf{(Medium)} Run A* on the same graph with $h(S)=11$, $h(A)=8$, $h(B)=9$, $h(C)=4$, $h(D)=2$, $h(G)=0$. Mark each Case 2 update. Is $h$ admissible?
+\item \textbf{(Medium)} In question 5, change $h(D)$ to 9. Which condition fails? What does A* return now?
+\item \textbf{(Medium)} One-way edges: SA 1, SB 6, AB 2, BD 4, DG 5, with $h(S)=8$, $h(A)=11$, $h(B)=1$, $h(D)=1$, $h(G)=0$. Run A* and show where Case 3 happens and what it changes.
+\item \textbf{(Exam)} For the five-city table in Lecture 5.1, find the simple row lower bound for tours that (a) \emph{include} Chennai--Delhi; (b) \emph{exclude} both Chennai--Bangalore and Goa--Mumbai. Which set would Branch and Bound refine first?
+\item \textbf{(Exam)} (a) State the three conditions for A* to be admissible. (b) Prove that A* cannot stop with a non-optimal path. You may use Lemma 2. (c) Show with an example why ``every edge cost is positive'' is not enough.
+\item \textbf{(Exam)} True or false? Give a reason. (a) If $h$ overestimates at one node, A* always returns a non-optimal path. (b) Every node with $f(n)<f^*(S)$ that reaches OPEN is picked before A* stops. (c) A* with $h=0$ never needs Case 3. (d) If $h_2$ is more informed than $h_1$, then A* with $h_2$ returns a cheaper path.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and values by running code.
+
+\textbf{1.} (a) \textbf{R}, lowest $g$. (b) \textbf{Q}, lowest $h$. (c) \textbf{P}: $f(P)=68$, $f(Q)=70$, $f(R)=80$.
+
+\textbf{2.} Rows: A $10+15$, B $10+25$, C $15+30$, D $20+25$. Total 150, so the bound is \textbf{75}. The three different tours are ABDC $=10+25+30+15=\mathbf{80}$, ABCD $=95$ and ACBD $=95$. The optimal tour is A, B, D, C, A. The bound of 75 is below 80, as it must be.
+
+\textbf{3.} (a) Yes: each is at most $h^*$, so the larger is too. (b) Not necessarily: the sum can exceed $h^*$. (c) Yes. (d) Yes. The best is \textbf{(a)}: it is the largest, so by L6 it means the least search.
+
+\textbf{4. Dijkstra}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($g$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $g$\\\midrule
+0 & -- & start & S 0\\
+1 & S (0) & new: A 4, B 2 & B 2, A 4\\
+2 & B (2) & new: C 10, D 12; better: A 4$\to$3 & A 3, C 10, D 12\\
+3 & A (3) & better: C 10$\to$8 & C 8, D 12\\
+4 & C (8) & new: G 16; better: D 12$\to$10 & D 10, G 16\\
+5 & D (10) & better: G 16$\to$13 & G 13\\
+6 & G (13) & \textbf{goal} & path S, B, A, C, D, G, cost \textbf{13}\\
+\bottomrule\end{tabularx}\end{center}
+Path: $S,B,A,C,D,G$, cost \textbf{13}.
+
+\textbf{5. A*}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f$\\\midrule
+0 & -- & start & S 11\\
+1 & S (11) & new: A 4, B 2 & B 11, A 12\\
+2 & B (11) & new: C 10, D 12; better: A 4$\to$3 & A 11, C 14, D 14\\
+3 & A (11) & better: C 10$\to$8 & C 12, D 14\\
+4 & C (12) & new: G 16; better: D 12$\to$10 & D 12, G 16\\
+5 & D (12) & better: G 16$\to$13 & G 13\\
+6 & G (13) & \textbf{goal} & path S, B, A, C, D, G, cost \textbf{13}\\
+\bottomrule\end{tabularx}\end{center}
+The path is $S,B,A,C,D,G$, cost \textbf{13}. The Case 2 updates are A at step 2, C at step 3, and D and G at steps 4 and 5. The true costs to the goal are $h^*(S)=13$, $h^*(A)=10$, $h^*(B)=11$, $h^*(C)=5$, $h^*(D)=3$. Every $h$ is no larger, so \textbf{$h$ is admissible}.
+
+\textbf{6.} $h(D)=9$ but $h^*(D)=3$, so $h$ \textbf{overestimates} at D and condition 3 fails.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f$\\\midrule
+0 & -- & start & S 11\\
+1 & S (11) & new: A 4, B 2 & B 11, A 12\\
+2 & B (11) & new: C 10, D 12; better: A 4$\to$3 & A 11, C 14, D 21\\
+3 & A (11) & better: C 10$\to$8 & C 12, D 21\\
+4 & C (12) & new: G 16; better: D 12$\to$10 & G 16, D 19\\
+5 & G (16) & \textbf{goal} & path S, B, A, C, G, cost \textbf{16}\\
+\bottomrule\end{tabularx}\end{center}
+D now has $f=19$ and is never picked. A* returns $S,B,A,C,G$ with cost \textbf{16}, not 13.
+
+\needspace{14\baselineskip}
+\textbf{7.}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}ccp{4.6cm}Y@{}}\toprule
+\textbf{Step} & \textbf{Picked} ($f$) & \textbf{Changes}, with $g$ & \textbf{OPEN after}, with $f$\\\midrule
+0 & -- & start & S 8\\
+1 & S (8) & new: A 1, B 6 & B 7, A 12\\
+2 & B (7) & new: D 10 & D 11, A 12\\
+3 & D (11) & new: G 15 & A 12, G 15\\
+4 & A (12) & better: B 6$\to$3 (Case 3), D 10$\to$7 (Case 3), G 15$\to$12 & G 12\\
+5 & G (12) & \textbf{goal} & path S, A, B, D, G, cost \textbf{12}\\
+\bottomrule\end{tabularx}\end{center}
+B and D are picked with $g(B)=6$ and $g(D)=10$, and G joins OPEN with $g=15$. When A is picked, it offers B a cost of $1+2=3$. B is on CLOSED, so this is \textbf{Case 3}: $g(B)$ falls from 6 to 3, $g(D)$ from 10 to 7 and $g(G)$ from 15 to 12. The path is $S,A,B,D,G$ with cost \textbf{12}.
+
+\textbf{8.} (a) Force 2190 in rows C and D:
+\[\tfrac12[(360+2190)+(570+590)+(590+1210)+(1540+2190)+(360+570)]=\tfrac{10170}2=\mathbf{5085}.\]
+(b) Leave out CB and GM. Row C: $800+1280$. Row G: $570+800$. Row M: $1210+1280$. Row D: $1540+2080$. Row B: $570+1210$.
+\[\tfrac12[2080+1370+2490+3620+1780]=\tfrac{11340}2=\mathbf{5670}.\]
+Branch and Bound would refine \textbf{(a)} first, since its bound is smaller.
+
+\textbf{9.} (a) Finite branching factor; every edge cost greater than some constant $\varepsilon>0$; $h(n)\le h^*(n)$ for every $n$.
+
+(b) Suppose A* stops by picking $G'$ with $g(G')>f^*(S)$. By Lemma 2, OPEN then held a node $n'$ with $f(n')\le f^*(S)$. Since $h(G')=0$, $f(G')=g(G')>f^*(S)\ge f(n')$. A* always picks the lowest $f$, so it would have picked $n'$ instead. This contradiction shows that the path found is optimal.
+
+(c) Take an endless path with edge costs $1,\frac12,\frac14,\dots$ and $h=0$ along it. Its total never reaches 2. If the only solution costs 3, A* always finds something cheaper on the endless path and never reaches the goal.
+
+\textbf{10.} (a) \textbf{False.} The guarantee is lost, but the answer may still be optimal, for example if the node is not on or near the best path.
+
+(b) \textbf{True.} A* always picks the lowest $f$, and the goal it finally picks has $f=f^*(S)$. A node with a smaller $f$ on OPEN must be picked first.
+
+(c) \textbf{True.} It is then Dijkstra's algorithm, which picks nodes in order of actual cost, so a CLOSED node already has its cheapest path. This needs edge costs that are not negative.
+
+(d) \textbf{False.} Both are admissible, so both return an optimal cost. The gain is fewer nodes expanded, not a cheaper path.
+
+\end{document}

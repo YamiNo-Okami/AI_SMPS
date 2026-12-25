@@ -1,0 +1,783 @@
+% AI: Search Methods for Problem Solving -- Week 8 notes
+% Compile with: pdflatex Week_08_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 8}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 8: Automated Planning\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All eight lectures have transcripts and slides. The slide file goes on into Week 9: slides 69--108 (many-armed robots, means ends analysis, Graphplan) are covered there. The folder also holds two \textbf{practice assignment solutions}, which I use as worked examples.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+8.1 Domain independent planning & Automated Domain Independent Planning & 1--12\\
+8.2 The blocks world & The Blocks World Domain & 13--17\\
+8.3 State space planning & State Space Planning & 18--23\\
+8.4 FSSP vs.\ BSSP & FSSP vs.\ BSSP & 24--26\\
+8.5 Goal stack planning & Goal Stack Planning & 27--36\\
+8.6 Non-serializable subgoals & Non-serializable Subgoals & 37--42\\
+8.7 Plan space planning & Plan Space Planning & 43--54\\
+8.8 Partial order planning: an example & Partial Order Planning\_ An Example & 55--68\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{31} is slide 31 of \textit{11.\ AI-SMPS-POD-Automated-Planning.pdf}. \src{PA-GSP} and \src{PA-PSP} are the two practice solutions. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{Short names.} FSSP = forward state space planning, BSSP = backward state space planning, GSP = goal stack planning, PSP = plan space planning, AE = arm empty.
+
+\textbf{If time is short,} learn the four operators in 8.2 by heart, then study 8.5 to 8.8.
+
+\newpage
+\section{Lecture 8.1: Domain independent planning}
+\begin{idea}
+Planning means finding a \emph{sequence of actions} that takes you from the given state to a goal. We describe states and actions in a standard language, so that one planner works for many problems. This course uses the simplest kind of domain, called \textbf{STRIPS}. \src{2--12}
+\end{idea}
+\textbf{Link to earlier weeks.} So far, a solution was a path of \emph{states}, and the user wrote \fn{MoveGen}. Planning looks at the same problem through its \emph{actions}. \src{2, T 01:27}
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Planning & Thinking before acting & ``The reasoning side of acting'' (Ghallab, Nau and Traverso) \src{3}\\
+State transition system & States joined by actions & A triple $(S,A,\gamma)$, with $\gamma:S\times A\to S$ a partial function \src{10}\\
+$\gamma(s,a)$ & Where action $a$ takes you & The state that results from $a$, if $a$ is applicable in $s$ \src{10}\\
+Goal description & What must be true at the end & A set of predicates; usually it does not describe a whole state \src{11}\\
+PDDL & A common language for planners & Planning Domain Description Language: objects, predicates, initial state, goal, actions \src{11}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{How domains can differ}
+\src{5--9}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+Question & \textbf{STRIPS: the simplest answer} & \textbf{Harder domains}\\\midrule
+What can the agent see? & everything & only part of the world\\
+What are the goals? & hard conditions on the \emph{final} state & soft goals; conditions on the whole path (``never be 50 km from a petrol pump'')\\
+Are actions reliable? & deterministic & stochastic: walking on ice\\
+Do actions take time? & no, instantaneous & durative: boiling water\\
+Who else acts? & nobody & rain, shop hours, other agents\\\bottomrule
+\end{tabularx}\end{center}
+The questions are independent. An action can be instantaneous and still stochastic. \src{T 07:59}
+
+\textbf{Even STRIPS planning is hard:} it is in PSPACE, and known methods take exponential time in the worst case. \src{T 10:41}
+
+\Needspace{7\baselineskip}
+\subsection{The PDDL family}
+\src{12} 1.0: STRIPS. 1.2: conditional effects (``if the book is in my bag, it moves with me''). 2.1: numbers such as fuel, plan costs, durative actions. 2.2: derived predicates and timed events. 3.0: conditions on the path, and preferences. 3.1: functions that return objects.
+\begin{warn}{Slip in the transcript}
+\textbf{T 13:38} first says that $\gamma$ maps ``states to actions''. It maps a \textbf{state and an action to a new state}, as the slide and the next sentences say.
+\end{warn}
+
+\newpage
+\section{Lecture 8.2: The blocks world}
+\begin{idea}
+A state is a \emph{set of predicates} that are true. An action has \textbf{preconditions}, \textbf{positive effects} (added to the state) and \textbf{negative effects} (deleted from it). Four operators, pickup, putdown, unstack and stack, are enough for the blocks world. \src{13--17}
+\end{idea}
+\textbf{Link to the previous lecture.} This is the STRIPS domain used in all the examples that follow.
+
+\Needspace{7\baselineskip}
+\subsection{Describing a state}
+\src{13}
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Predicate} & \textbf{Meaning}\\\midrule
+on(X, Y) & block X is on block Y\\
+ontable(X) & block X is on the table\\
+clear(X) & nothing is on X\\
+holding(X) & the robot arm is holding X\\
+AE & the arm is empty\\\bottomrule
+\end{tabular}\end{center}
+\textbf{Assumptions:} one arm, holding at most one block; at most one block directly on another; a table with unlimited space; sizes do not matter.
+
+\textbf{Example} \added. With C on A, and B on the table: \{AE, ontable(A), on(C, A), clear(C), ontable(B), clear(B)\}. \textbf{What is not listed is false.} So clear(A) is false here.
+
+\Needspace{7\baselineskip}
+\subsection{The four operators}
+\src{15} Learn this table by heart.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+Operator & \textbf{Preconditions} & \textbf{Added} & \textbf{Deleted}\\\midrule
+pickup(X) & ontable(X), clear(X), AE & holding(X) & ontable(X), AE\\
+putdown(X) & holding(X) & ontable(X), AE & holding(X)\\
+unstack(X, Y) & on(X, Y), clear(X), AE & holding(X), clear(Y) & on(X, Y), AE\\
+stack(X, Y) & holding(X), clear(Y) & on(X, Y), AE & holding(X), clear(Y)\\\bottomrule
+\end{tabularx}\end{center}
+\begin{itemize}
+\item \textbf{pickup} is for a block on the \emph{table}; \textbf{unstack} is for a block on \emph{another block}.
+\item putdown undoes pickup, and stack undoes unstack.
+\item In the original STRIPS, the added and deleted effects are called the \emph{add list} and \emph{delete list}. \src{14}
+\item An \textbf{operator} has variables, as in unstack(X, Y). An \textbf{action} is an instance with real blocks, as in unstack(B, C); it is also called a \emph{ground operator}. \src{14}
+\end{itemize}
+\textbf{Is a held block clear?} \src{T 05:10} The operators above do not delete clear(X) when X is lifted. With one arm this makes no difference, because the next action must put X down somewhere. With two arms it does matter (Week 9).
+
+\Needspace{7\baselineskip}
+\subsection{Goals are partial}
+\src{16} The slide has 17 blocks, but the goal is only $\{on(G,A),\,on(B,J)\}$. Any state in which both are true is a goal state, wherever the other blocks are. An optimal plan has 8 actions: unstack(A, B), putdown(A), pickup(B), stack(B, J), unstack(F, G), putdown(F), unstack(G, H), stack(G, A).
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Using pickup for a block that stands on another block.
+\item Forgetting that stack makes the arm empty again.
+\item Forgetting that unstack(X, Y) makes Y clear.
+\end{itemize}
+
+\newpage
+\section{Lecture 8.3: State space planning}
+\begin{idea}
+\textbf{Forward} planning starts from the given state and tries every \emph{applicable} action: always correct, but many choices. \textbf{Backward} planning starts from the goal and considers only \emph{relevant} actions: few choices, but it can wander into goals that no real state can satisfy. \src{18--23}
+\end{idea}
+\textbf{Link to the previous lecture.} The operators now replace \fn{MoveGen}.
+
+\Needspace{7\baselineskip}
+\subsection{Forward state space planning (FSSP)}
+\src{18}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYl@{}}\toprule
+Term & \textbf{In plain language} & \textbf{Formally}\\\midrule
+Applicable & All its preconditions are true now & $pre(a)\subseteq S$\\
+Progress & Apply it: add, then delete & $S'=\{S\cup\textit{effects}^+(a)\}\setminus\textit{effects}^-(a)$\\
+Plan $\pi$ & A sequence of actions & $\langle a_1,a_2,\dots,a_n\rangle$\\
+Valid plan & It works from $S_0$ and reaches the goal & $G\subseteq\gamma(S_0,\pi)$\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The drawback: a huge tree.} The state is completely described, so \emph{many} actions apply, and most have nothing to do with the goal. On the 17-block state of slide 19, 6 actions apply at the start, and after unstack(F, G) there are 7. \src{19, T 7:06} Without a good heuristic, this is expensive.
+
+\Needspace{7\baselineskip}
+\subsection{Backward state space planning (BSSP)}
+\src{21}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYl@{}}\toprule
+Term & \textbf{In plain language} & \textbf{Formally}\\\midrule
+Relevant & It produces something in the goal, and destroys nothing in it & $\textit{effects}^+(a)\cap G\ne\emptyset$ and $\textit{effects}^-(a)\cap G=\emptyset$\\
+Regress & What must be true \emph{before} $a$, so that $G$ is true after it & $G'=\{G\setminus\textit{effects}^+(a)\}\cup pre(a)$\\
+Stop & The regressed goal is true at the start & $G_0\subseteq S_0$\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Example} \src{22}. Goal $\{on(G,A),on(B,J)\}$. Only two actions are relevant: stack(G, A) and stack(B, J). Regress over stack(G, A):
+\[\{on(G,A),on(B,J)\}\ \longrightarrow\ \{holding(G),\,clear(A),\,on(B,J)\}.\]
+We removed on(G, A), which the action produces, and added its preconditions.
+
+\Needspace{7\baselineskip}
+\subsection{Spurious plans}
+\src{23, T 30:40} Start: A, B and C on the table. Goal: $\{on(A,B),on(B,C)\}$. Read the steps from the goal backwards:
+\begin{center}\small
+\begin{tabular}{@{}cll@{}}\toprule
+& \textbf{Action chosen} & \textbf{Regressed goal}\\\midrule
+0 & -- & on(A,B), on(B,C)\\
+1 & stack(A, B) & holding(A), clear(B), on(B,C)\\
+2 & stack(B, C) & \textbf{holding(A)}, clear(B), \textbf{holding(B)}, clear(C)\\
+3 & pickup(A) & AE, ontable(A), clear(A), clear(B), \textbf{holding(B)}, clear(C)\\
+4 & pickup(B) & AE, ontable(A), clear(A), clear(B), ontable(B), clear(C)\\\bottomrule
+\end{tabular}\end{center}
+The last goal is true at the start, so the search stops with $\langle$pickup(B), pickup(A), stack(B, C), stack(A, B)$\rangle$. This is \textbf{not a valid plan}: after pickup(B) the arm is full, so pickup(A) is not applicable. The trouble began at step 2, where a one-armed robot is asked to hold A \emph{and} B.
+
+\textbf{So the lecture adds a check:} when BSSP finds a plan, \emph{progress} over it from $S_0$ and see if it really works. If not, go on searching. \src{21, T 30:40}
+\begin{warn}{Slide 23 does not follow slide 21's own rule \texorpdfstring{\added}{[Added]}}
+Slide 21 says that a relevant action must delete \emph{nothing} in the goal. In step 4, \textbf{pickup(B) deletes AE}, and AE is in the goal at that point. So pickup(B) is \emph{not} relevant, and the spurious plan could not be found.
+
+In fact, if the rule is always obeyed, a finished backward plan is \textbf{always valid}. \emph{Reason:} suppose $S$ contains the regressed goal $G'$. Then $a$ is applicable in $S$, since $pre(a)\subseteq G'$. After $a$, everything in $G$ is true: it was either added by $a$ or already in $S$, and $a$ deletes nothing from $G$. Repeat this for each action.
+
+I also tested this by code on three blocks, on thousands of backward plans, and none was invalid. \textbf{In the exam, give the lecture's answer:} BSSP is not sound and needs a validity check. Add this remark only if you are asked for details.
+\end{warn}
+\textbf{What remains true either way:} backward search wastes effort on \emph{impossible} goals. On this tiny problem, after three backward steps there are 58 regressed goals, and only 3 of them could be true in any state \added.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Regressing by \emph{adding} the effects. Remove the positive effects and add the \emph{preconditions}.
+\item Writing a backward plan in the order in which it was found. The first action found is the \emph{last} in the plan.
+\item Calling an action relevant because it is applicable. The two ideas are different: applicable looks at the state, relevant looks at the goal.
+\end{itemize}
+
+\newpage
+\section{Lecture 8.4: FSSP vs.\ BSSP}
+\begin{idea}
+Operators have an \textbf{arrow of time} built in: they were designed to go forwards. Going forwards, a state always leads to a real state. Going backwards, a possible goal may lead to an impossible one. \src{24--26}
+\end{idea}
+\textbf{Link to the previous lecture.} It puts the two methods side by side.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYY@{}}\toprule
+& \textbf{FSSP} & \textbf{BSSP}\\\midrule
+Starts at & the given state & the goal description\\
+Considers & applicable actions: $pre(a)\subseteq S$ & relevant actions\\
+Moves by & progression & regression\\
+Builds the plan & $\pi\leftarrow\pi\circ a$, from the front & $\pi\leftarrow a\circ\pi$, from the back\\
+Stops when & $G\subseteq\gamma(S_0,\pi)$ & $\gamma^{-1}(G_n,\pi)\subseteq S_0$, then a validity check\\
+Branching & high: the state is complete & low: the goal is small\\
+Closed? & yes: a state leads to a state & no: may reach impossible goals\\
+Sound? & yes & no, says slide 25 (see the box in 8.3)\\\bottomrule
+\end{tabularx}\end{center}
+\src{25} \textbf{``Closed''} means that the operation never takes you outside the set of real states.
+
+\textbf{A word used in two ways} \src{26}. A single predicate such as on(A, B) is called a \emph{goal}, and so is the whole set $\{on(A,B),on(B,C)\}$. I say ``goal'' for one predicate and ``compound goal'' for a set.
+
+\newpage
+\section{Lecture 8.5: Goal stack planning}
+\begin{idea}
+GSP combines the best of both. It \emph{searches} backwards from the goals, so there are few choices, and it \emph{builds the plan} forwards, so every action really is applicable. It uses a stack, and solves the goals \textbf{one at a time}: this is called \textbf{linear planning}. \src{27--36}
+\end{idea}
+\textbf{Link to the previous lecture.} FSSP was sound and BSSP was focused. GSP aims at both.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Linear planning & Finish one goal before starting the next & Solving the individual goals serially \src{28}\\
+Compound goal & All the goals together & $\{g_1,\dots,g_n\}$, meaning $g_1\wedge\dots\wedge g_n$ \src{29}\\
+\fn{PushSet}($G$) & Put a set of goals on the stack & Push the compound goal, then each goal in some order \src{29}\\
+Current state $S$ & Where the plan so far takes us & Updated each time an action is popped \src{30}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why push the compound goal as well?} Solving one goal may undo another. The compound goal lies underneath. When it is popped, it checks that \emph{all} the goals are still true. If not, they are pushed again. \src{29}
+
+\textbf{Why does the order matter?} A stack is last in, first out. The goal pushed \emph{last} is solved \emph{first}. \src{T 03:55}
+
+\Needspace{20\baselineskip}
+\subsection{The algorithm}
+\begin{algorithmic}[1]
+\Function{GSP}{givenState, givenGoal, actions}
+\State $S\gets$ givenState; \quad plan $\gets(\,)$; \quad stack $\gets$ emptyStack
+\State \Call{PushSet}{givenGoal, stack}
+\While{not \Call{Empty}{stack}}
+\State $x\gets$ \Call{Pop}{stack}
+\If{$x$ is an action $a$} \Comment{forward plan construction}
+\State plan $\gets$ (plan $\circ\ a$); \quad $S\gets$ \Call{Progress}{$S,a$}
+\ElsIf{$x$ is a compound goal $G$ and $G$ is not true}
+\State \Call{PushSet}{$G$, stack}
+\ElsIf{$x$ is a goal $g$ and $g\notin S$} \Comment{backward search}
+\State \textbf{choose} a relevant action $a$ that achieves $g$
+\State \textbf{if} none \textbf{then return} FAILURE
+\State \Call{Push}{$a$, stack}; \quad \Call{PushSet}{$pre(a)$, stack}
+\EndIf
+\EndWhile
+\State \Return plan
+\EndFunction
+\end{algorithmic}
+\src{31} If $x$ is a goal that is already true, nothing happens: it is just popped.
+
+\textbf{``Choose''} is a nondeterministic step: assume that the right action is picked. A real program must try the choices and backtrack. In the blocks world the state tells you the right one \added: for holding(X), use \emph{pickup} if X is on the table, and \emph{unstack} if X is on a block; for clear(X), unstack whatever is on X; for AE, put down what you hold.
+
+\Needspace{7\baselineskip}
+\subsection{Trace 1: three blocks, right order}
+\src{33--36} Start: A, B, C on the table. Goal: on(A, B) and on(B, C). We push on(B, C) last, so it is solved \emph{first}. The stack is written with its \textbf{top on the left}. Braces mark compound goals.
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}c>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{4.1cm}Y@{}}\toprule
+\textbf{Pop} & \textbf{Popped} & \textbf{What happens} & \textbf{Stack after} (top on the left)\\\midrule
+0 & -- & push the goals & on(B,C), on(A,B), \{on(B,C), on(A,B)\}\\
+1 & on(B,C) & not true: push stack(B,C) and its preconditions & clear(C), holding(B), \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \dots\\
+2 & clear(C) & true & holding(B), \{clear(C), holding(B)\}, \textbf{stack(B,C)}, on(A,B), \dots\\
+3 & holding(B) & not true: push pickup(B) and its preconditions & ontable(B), clear(B), AE, \{ontable(B), clear(B), AE\}, \dots\\
+4 & ontable(B) & true & clear(B), AE, \{ontable(B), clear(B), AE\}, \textbf{pickup(B)}, \dots\\
+5 & clear(B) & true & AE, \{ontable(B), clear(B), AE\}, \textbf{pickup(B)}, \{clear(C), holding(B)\}, \dots\\
+6 & AE & true & \{ontable(B), clear(B), AE\}, \textbf{pickup(B)}, \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \dots\\
+7 & \{ontable(B), clear(B), AE\} & true & \textbf{pickup(B)}, \{clear(C), holding(B)\}, \textbf{stack(B,C)}, on(A,B), \dots\\
+8 & \textbf{pickup(B)} & \textbf{action 1}: add to the plan & \{clear(C), holding(B)\}, \textbf{stack(B,C)}, on(A,B), \{on(B,C), on(A,B)\}\\
+9 & \{clear(C), holding(B)\} & true & \textbf{stack(B,C)}, on(A,B), \{on(B,C), on(A,B)\}\\
+10 & \textbf{stack(B,C)} & \textbf{action 2}: add to the plan & on(A,B), \{on(B,C), on(A,B)\}\\
+11 & on(A,B) & not true: push stack(A,B) and its preconditions & clear(B), holding(A), \{clear(B), holding(A)\}, \textbf{stack(A,B)}, \dots\\
+12 & clear(B) & true & holding(A), \{clear(B), holding(A)\}, \textbf{stack(A,B)}, \{on(B,C), on(A,B)\}\\
+13 & holding(A) & not true: push pickup(A) and its preconditions & ontable(A), clear(A), AE, \{ontable(A), clear(A), AE\}, \dots\\
+14 & ontable(A) & true & clear(A), AE, \{ontable(A), clear(A), AE\}, \textbf{pickup(A)}, \dots\\
+15 & clear(A) & true & AE, \{ontable(A), clear(A), AE\}, \textbf{pickup(A)}, \{clear(B), holding(A)\}, \dots\\
+16 & AE & true & \{ontable(A), clear(A), AE\}, \textbf{pickup(A)}, \{clear(B), holding(A)\}, \textbf{stack(A,B)}, \dots\\
+17 & \{ontable(A), clear(A), AE\} & true & \textbf{pickup(A)}, \{clear(B), holding(A)\}, \textbf{stack(A,B)}, \{on(B,C), on(A,B)\}\\
+18 & \textbf{pickup(A)} & \textbf{action 3}: add to the plan & \{clear(B), holding(A)\}, \textbf{stack(A,B)}, \{on(B,C), on(A,B)\}\\
+19 & \{clear(B), holding(A)\} & true & \textbf{stack(A,B)}, \{on(B,C), on(A,B)\}\\
+20 & \textbf{stack(A,B)} & \textbf{action 4}: add to the plan & \{on(B,C), on(A,B)\}\\
+21 & \{on(B,C), on(A,B)\} & true & empty\\
+\bottomrule\end{tabularx}\end{center}
+Plan: \textbf{pickup(B), stack(B, C), pickup(A), stack(A, B)}. Four actions, which is optimal. (The slides pop AE before the other preconditions of an action. The order is free, and here I pop it last, as the practice solution does. The plan is the same.)
+
+\Needspace{7\baselineskip}
+\subsection{Trace 2: the practice assignment, completed}
+\src{PA-GSP} Start: D is on A, B is on E, and C is alone; A, E and C are on the table. Goal: $\{on(A,C),on(B,D)\}$, with on(B, D) solved first. The official solution stops at step 13 with ``\dots{} and continue \dots''. Here is the whole run, with one row for each goal that needs an action, each action, and each failed check:
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}c>{\raggedright\arraybackslash}p{4.3cm}Y@{}}\toprule
+\textbf{Pop} & \textbf{Popped} & \textbf{What happens}\\\midrule
+1 & on(B,D) & not true: push stack(B,D) and its preconditions\\
+3 & holding(B) & not true: push unstack(B,E) and its preconditions\\
+8 & \textbf{unstack(B,E)} & \textbf{action 1} of the plan\\
+10 & \textbf{stack(B,D)} & \textbf{action 2} of the plan\\
+11 & on(A,C) & not true: push stack(A,C) and its preconditions\\
+13 & holding(A) & not true: push pickup(A) and its preconditions\\
+15 & clear(A) & not true: push unstack(D,A) and its preconditions\\
+17 & clear(D) & not true: push unstack(B,D) and its preconditions\\
+22 & \textbf{unstack(B,D)} & \textbf{action 3} of the plan: on(B, D) is undone\\
+23 & AE & not true: push putdown(B) and its preconditions\\
+26 & \textbf{putdown(B)} & \textbf{action 4} of the plan\\
+28 & \textbf{unstack(D,A)} & \textbf{action 5} of the plan\\
+29 & AE & not true: push putdown(D) and its preconditions\\
+32 & \textbf{putdown(D)} & \textbf{action 6} of the plan\\
+34 & \textbf{pickup(A)} & \textbf{action 7} of the plan\\
+36 & \textbf{stack(A,C)} & \textbf{action 8} of the plan\\
+37 & \{on(B,D), on(A,C)\} & \textbf{not true}: on(B,D) was undone. Push the goals again\\
+38 & on(B,D) & not true: push stack(B,D) and its preconditions\\
+40 & holding(B) & not true: push pickup(B) and its preconditions\\
+45 & \textbf{pickup(B)} & \textbf{action 9} of the plan\\
+47 & \textbf{stack(B,D)} & \textbf{action 10} of the plan\\
+\bottomrule\end{tabularx}\end{center}
+\src{PA-GSP} for the steps up to unstack(D, A); the rest is \added, by code.
+
+\textbf{What went wrong?} GSP built on(B, D) first. But D was sitting on A, and A had to move. So GSP had to take B off again. The plan has \textbf{10} actions. With the other order, on(A, C) first, GSP finds an optimal plan of \textbf{6}: unstack(D, A), putdown(D), pickup(A), stack(A, C), unstack(B, E), stack(B, D).
+
+\Needspace{7\baselineskip}
+\subsection{Properties \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Sound:} an action is popped only after its compound precondition has been checked, so every action is applicable.
+\item \textbf{Not optimal:} as Trace 2 shows. On 146 small problems, most of them random, I compared GSP's plan with the shortest one. It was longer in 43.
+\item \textbf{Space} is small: one state, one plan and a stack.
+\end{itemize}
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def op(a):                          # preconditions, added, deleted
+    n, x, y = (a + (None,))[:3]
+    return {
+        "pickup":  ([("ontable", x), ("clear", x), ("AE",)],
+                    [("holding", x)], [("ontable", x), ("AE",)]),
+        "putdown": ([("holding", x)],
+                    [("ontable", x), ("AE",)], [("holding", x)]),
+        "unstack": ([("on", x, y), ("clear", x), ("AE",)],
+                    [("holding", x), ("clear", y)], [("on", x, y), ("AE",)]),
+        "stack":   ([("clear", y), ("holding", x)],
+                    [("on", x, y), ("AE",)], [("holding", x), ("clear", y)]),
+    }[n]
+
+def choose(g, S):                   # a relevant action for g in state S
+    held = next((f[1] for f in S if f[0] == "holding"), None)
+    if g[0] == "on":
+        return ("stack", g[1], g[2])
+    if g[0] == "ontable":
+        return ("putdown", g[1])
+    if g[0] == "AE":
+        return ("putdown", held)
+    if g[0] == "holding":
+        for f in S:
+            if f[0] == "on" and f[1] == g[1]:
+                return ("unstack", g[1], f[2])
+        return ("pickup", g[1])
+    if held == g[1]:                # g is clear(X) and X is in the arm
+        return ("putdown", held)
+    return next(("unstack", f[1], g[1]) for f in S
+                if f[0] == "on" and f[2] == g[1])
+
+def gsp(S, goals):                  # goals[0] is solved first
+    S, plan, stack = set(S), [], []
+    def push_set(G):
+        stack.append(("compound", G))
+        stack.extend(("goal", g) for g in reversed(G))
+    push_set(goals)
+    while stack:
+        kind, x = stack.pop()
+        if kind == "action":
+            _, add, delete = op(x)
+            S = (S | set(add)) - set(delete)
+            plan.append(x)
+        elif kind == "compound" and not set(x) <= S:
+            push_set(x)
+        elif kind == "goal" and x not in S:
+            a = choose(x, S)
+            stack.append(("action", a))
+            push_set(op(a)[0])
+    return plan
+
+start = {("AE",), ("ontable", "A"), ("on", "C", "A"), ("clear", "C"),
+         ("ontable", "B"), ("clear", "B")}               # Sussman
+AB, BC = ("on", "A", "B"), ("on", "B", "C")
+print(len(gsp(start, [AB, BC])), len(gsp(start, [BC, AB])))     # 10 14
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Pushing the preconditions \emph{below} the action. They go on top, so that they are solved before the action is popped.
+\item Leaving out the compound goal. Without it, undone goals are never noticed.
+\item Updating the state when an action is \emph{pushed}. The state changes only when the action is \emph{popped}.
+\item Testing goals against the \emph{start} state. Always use the current state.
+\end{itemize}
+
+\newpage
+\section{Lecture 8.6: Non-serializable subgoals}
+\begin{idea}
+A bad goal order gives a longer plan. In some problems \textbf{every} order is bad: the subgoals are \textbf{non-serializable}. Sussman's anomaly is the famous small example. The best plan has to \emph{switch} between the goals, which linear planning cannot do. \src{37--41}
+\end{idea}
+\textbf{Link to the previous lecture.} GSP was good when the goals could be solved one after another. This is where it breaks.
+
+\Needspace{7\baselineskip}
+\subsection{The wrong order}
+\src{37} Three blocks on the table; now solve on(A, B) \emph{first}. GSP does pickup(A), stack(A, B). For on(B, C) it must undo this: unstack(A, B), putdown(A), pickup(B), stack(B, C). Now the compound goal fails, so it does pickup(A), stack(A, B) again. That is \textbf{8} actions instead of 4.
+
+In the blocks world, a bad order only costs actions. In other domains it can be a \textbf{dead end}: if you chop a vegetable first, you can no longer peel it. \src{38}
+
+\Needspace{7\baselineskip}
+\subsection{Sussman's anomaly}
+\src{39--41}
+\begin{center}
+\begin{tikzpicture}[b/.style={draw=black!75,minimum size=0.62cm,inner sep=0pt,font=\small,fill=soft}]
+\draw[thick] (-0.5,0)--(1.7,0);\node[b] at (0,.31){A};\node[b] at (0,.93){C};\node[b] at (1.1,.31){B};\node[font=\small] at (.6,-.35){Start};
+\draw[-Latex,very thick,ink] (2.3,.7)--(3.3,.7);
+\draw[thick] (3.9,0)--(5.1,0);\node[b] at (4.5,.31){C};\node[b] at (4.5,.93){B};\node[b] at (4.5,1.55){A};\node[font=\small] at (4.5,-.35){Goal: on(A, B), on(B, C)};
+\end{tikzpicture}\end{center}
+\begin{itemize}
+\item \textbf{on(A, B) first:} take C off A, put A on B. Then on(B, C) needs A taken off B again.
+\item \textbf{on(B, C) first:} put B on C, which is still on A. Then on(A, B) needs the whole tower taken apart.
+\end{itemize}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lcY@{}}\toprule
+\textbf{Order} & \textbf{Actions} & \textbf{Plan}\\\midrule
+on(A, B) first & 10 \added & unstack(C,A), putdown(C), pickup(A), stack(A,B), unstack(A,B), putdown(A), pickup(B), stack(B,C), pickup(A), stack(A,B)\\
+on(B, C) first & 14 \added & pickup(B), stack(B,C), unstack(B,C), putdown(B), unstack(C,A), putdown(C), pickup(A), stack(A,B), unstack(A,B), putdown(A), pickup(B), stack(B,C), pickup(A), stack(A,B)\\
+\textbf{optimal} & \textbf{6} & unstack(C,A), putdown(C), \emph{pickup(B), stack(B,C),} pickup(A), stack(A,B)\\\bottomrule
+\end{tabularx}\end{center}
+Slide 39 stops after 8 actions in both cases, with one goal undone, and says ``Neither works!''. GSP itself goes on, because the compound goal is pushed again, and it does reach the goal, but by a long plan.
+
+\textbf{What the optimal plan does} \src{41}: it starts on on(A, B) by clearing A; \emph{shifts} to on(B, C) and finishes it; then \emph{shifts back} to on(A, B). GSP cannot do this, because it finishes one goal before it starts the next.
+
+\textbf{Definition.} Subgoals are non-serializable if \emph{no} order of solving them one by one gives an optimal plan: solving one undoes another. The 8-puzzle and Rubik's cube are like this too. \src{38}
+\begin{warn}{Slip in the transcript}
+\textbf{T 07:36} on the optimal plan: the lecturer corrects himself. The first step is unstack \textbf{C} from A, then putdown(\textbf{C}).
+\end{warn}
+
+\newpage
+\section{Lecture 8.7: Plan space planning}
+\begin{idea}
+Forget states. Search in the space of \textbf{partial plans}: sets of actions with only as much order as is needed. Start with an empty plan and repair its \textbf{flaws} one at a time. When no flaws are left, it is a solution. \src{43--54}
+\end{idea}
+\textbf{Link to the previous lecture.} Sussman's anomaly needs a planner that can work on goals in any order. This one can. It is also called \textbf{partial order planning (POP)}.
+
+\Needspace{7\baselineskip}
+\subsection{A partial plan}
+$\pi=\langle A,O,L,B\rangle$ \src{44--45}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l l Y@{}}\toprule
+Part & \textbf{Form} & \textbf{Meaning}\\\midrule
+$A$: actions & stack(A, ?X) & Actions that are \emph{somewhere} in the plan. Some may still have variables\\
+$O$: ordering links & $(A_i\prec A_j)$ & $A_i$ comes before $A_j$\\
+$L$: causal links & $(A_i,P,A_j)$ & $A_i$ \emph{produces} $P$, and $A_j$ \emph{consumes} it as a precondition\\
+$B$: binding constraints & $?X=A$, $?X\ne?Y$ & What the variables may or may not be\\\bottomrule
+\end{tabularx}\end{center}
+A question mark shows a variable: ?X is a variable, and A is a block. \textbf{Each causal link brings an ordering link with it,} since a producer must come before its consumer.
+
+\Needspace{7\baselineskip}
+\subsection{The initial plan}
+$\pi_0=\langle\{A_0,A_\infty\},\ \{(A_0\prec A_\infty)\},\ \{\},\ \{\}\rangle$ \src{46}
+\begin{itemize}
+\item $A_0$ has no preconditions. Its effects are the \textbf{start state}.
+\item $A_\infty$ has no effects. Its preconditions are the \textbf{goals}.
+\end{itemize}
+This turns start and goal into ordinary actions, so there are no special cases. The empty plan stands for \emph{every} possible plan.
+
+\Needspace{7\baselineskip}
+\subsection{Flaws, and how to repair them}
+\src{47--51}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY>{\raggedright\arraybackslash}p{7.2cm}@{}}\toprule
+Flaw & \textbf{What it is} & \textbf{Repairs}\\\midrule
+Open goal & A precondition $P$ of $A_p$ with no causal link & \textbf{1.} An action already in the plan produces $P$: add the causal link and the ordering link. \textbf{2.} Otherwise add a new action that produces $P$, with both links\\
+Threat & For a link $(A_i,P,A_j)$, another action $A_t$ that may delete $P$ in between & \textbf{Promotion}, \textbf{demotion} or \textbf{separation} (below)\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{A solution plan is a partial plan without flaws.} \src{47}
+
+A threat \textbf{materialises} only if all three hold \src{50}: (1) $A_t$ has an effect $\neg Q$, where $Q$ can be made the same as $P$; (2) $A_t$ comes after $A_i$; (3) $A_t$ comes before $A_j$. Breaking any one of them is enough:
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\toprule
+\textbf{Repair} & \textbf{Breaks} & \textbf{Add} & \textbf{In words}\\\midrule
+Separation & (1) & a binding, such as $?Y\ne A$ & make it delete something else\\
+Promotion & (2) & $(A_t\prec A_i)$ & do the threat \emph{early}, before the producer\\
+Demotion & (3) & $(A_j\prec A_t)$ & do the threat \emph{late}, after the consumer\\\bottomrule
+\end{tabular}\end{center}
+\src{51}
+\begin{center}
+\begin{tikzpicture}[a/.style={draw=ink,thick,fill=soft,minimum height=0.65cm,inner xsep=6pt,font=\small},c/.style={-{Square[open]},densely dotted,thick},o/.style={-Latex,thick,warnc}]
+\node[a] (u) at (0,0){unstack(?X, A)};\node[a] (p) at (7,0){pickup(A)};\node[a,draw=warnc] (s) at (3.5,-1.7){stack(B, ?Y)};
+\draw[c] (u)--node[above,font=\small]{clear(A)}(p);
+\draw[-Latex,black!50,line width=1.4pt] (s)--node[right,font=\footnotesize]{may delete clear(A)}(3.5,-.1);
+\draw[o] (s.west) to[bend left=25] node[left=4pt,font=\footnotesize]{promotion} (u.south);\draw[o] (p.south) to[bend left=25] node[right=4pt,font=\footnotesize]{demotion} (s.east);
+\end{tikzpicture}\end{center}
+\src{49--54} stack(B, ?Y) deletes clear(?Y). If ?Y becomes A, and it happens between the other two, pickup(A) fails. Any one of these is enough: $stack\prec unstack$ (promotion), $pickup\prec stack$ (demotion), or $?Y\ne A$ (separation).
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Mixing up promotion and demotion. Promotion moves the \emph{threat} earlier, before the \emph{producer}. Demotion moves it later, after the \emph{consumer}.
+\item Adding a causal link without its ordering link.
+\item Calling a plan finished when it has no open goals. The threats must be repaired too.
+\item Thinking that $A$ lists the actions in order. Only $O$ says anything about order.
+\end{itemize}
+
+\newpage
+\section{Lecture 8.8: Partial order planning, an example}
+\begin{idea}
+A full run on a tiny problem: five steps to remove the open goals, then three threats to repair. The ordering links turn the partial plan into a single sequence of four actions. \src{55--68}
+\end{idea}
+\textbf{Link to the previous lecture.} It applies the flaws and repairs of Lecture 8.7.
+
+\textbf{The problem} \src{55}. Start: B is on C; C and A are on the table. Goal: $\{on(A,B),\,ontable(B)\}$.
+
+\Needspace{7\baselineskip}
+\subsection{Step 1: remove the open goals}
+\src{56--61}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clYY@{}}\toprule
+& \textbf{Open goal} & \textbf{Repair} & \textbf{Open goals left}\\\midrule
+0 & -- & $\pi_0$ & on(A,B), ontable(B)\\
+1 & on(A,B) & new action \textbf{stack(A, B)} & holding(A), clear(B), ontable(B)\\
+2 & clear(B) & true at the start: link from $A_0$ & holding(A), ontable(B)\\
+3 & holding(A) & new action \textbf{pickup(A)}; its three preconditions come from $A_0$ & ontable(B)\\
+4 & ontable(B) & new action \textbf{putdown(B)} & holding(B)\\
+5 & holding(B) & new action \textbf{unstack(B, C)}; its three preconditions come from $A_0$ & \textbf{none}\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Which action for holding(X)?} pickup or unstack. A useful heuristic: prefer the one that can be done in the start state. \src{T 05:30}
+
+\Needspace{7\baselineskip}
+\subsection{Step 2: repair the threats}
+\src{62--67}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}cYYl@{}}\toprule
+& \textbf{Threat} & \textbf{Endangered causal link} & \textbf{Repair}\\\midrule
+$t_1$ & stack(A, B) deletes clear(B) & ($A_0$, clear(B), unstack(B, C)) & unstack(B, C) $\prec$ stack(A, B)\\
+$t_2$ & pickup(A) deletes AE & ($A_0$, AE, unstack(B, C)) & unstack(B, C) $\prec$ pickup(A)\\
+$t_3$ & unstack(B, C) deletes AE & ($A_0$, AE, pickup(A)) & new link from putdown(B), and putdown(B) $\prec$ pickup(A)\\\bottomrule
+\end{tabularx}\end{center}
+$t_1$ and $t_2$ are repaired by \textbf{demotion}: the consumer goes first. No variables are left, so separation is not possible.
+
+\textbf{Look closely at $t_3$} \added. Promotion and demotion both fail here. We already have unstack $\prec$ pickup (from $t_2$), so demotion is impossible, and nothing can come before $A_0$, so promotion is impossible. The transcript says only that another ordering link is added \src{T 11:43}. But slide 67 shows what really happens: \textbf{the causal link itself is changed}. pickup(A) no longer gets AE from $A_0$. It gets it from \textbf{putdown(B)}, which makes the arm empty again. This is ``use another producer'', the first repair for an open goal.
+
+\Needspace{7\baselineskip}
+\subsection{The finished plan}
+\begin{center}
+\begin{tikzpicture}[a/.style={draw=ink,thick,fill=soft,minimum height=0.65cm,minimum width=2.1cm,font=\small},c/.style={-{Square[open]},densely dotted,thick},o/.style={-Latex,thick,warnc},l/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\node[a,minimum width=8cm] (z) at (0,0){$A_0$: ontable(A), clear(A), AE, on(B,C), clear(B), ontable(C)};
+\node[a] (u) at (3.6,-1.5){unstack(B, C)};\node[a] (d) at (3.6,-3){putdown(B)};\node[a] (p) at (-3.6,-3.9){pickup(A)};\node[a] (s) at (-3.6,-5.4){stack(A, B)};
+\node[a] (g) at (0,-6.9){$A_\infty$: on(A,B), ontable(B)};
+\draw[c] (z.south -| u.north)--node[l]{AE, on(B,C), clear(B)}(u);\draw[c] (u)--node[l]{holding(B)}(d);
+\draw[c] ([xshift=-10pt]z.south -| p.north)--node[l,pos=.45]{ontable(A), clear(A)}([xshift=-10pt]p.north);
+\draw[c] (d.west)--node[l,pos=.4]{AE}(p.north east);
+\draw[c] (p)--node[l]{holding(A)}(s);\draw[c] (0,-.33)--node[l,pos=.3]{clear(B)}(s.north east);
+\draw[c] (s)--node[l]{on(A,B)}(g);\draw[c] (d.south)--node[l]{ontable(B)}(g.north east);
+\draw[o] (u.west) to[bend right=12] (p.north);\draw[o] ([yshift=-5pt]d.west) to[bend left=10] ([yshift=-5pt]p.east);\draw[o] (u.south west) to[bend left=14] (s.east);
+\end{tikzpicture}\end{center}
+\src{68} Dotted: causal links, from producer to consumer. Orange: the three ordering links that were added. Each causal link also gives an ordering, not drawn. Only one order is left:
+\begin{center}\textbf{unstack(B, C), putdown(B), pickup(A), stack(A, B).}\end{center}
+
+\textbf{A warning} \src{T 11:52}. The space of plans is \emph{infinite}: you can pick up A and put it down for ever. If a problem has no solution, partial order planning may never stop.
+
+\Needspace{7\baselineskip}
+\subsection{Worked example: the practice assignment}
+\src{PA-PSP} The same problem as Trace 2 in Lecture 8.5: D on A, B on E, C alone. The goal is on(A, C) and on(B, D). The official solution draws three stages; the words are mine.
+\begin{enumerate}
+\item \textbf{Two goals, two actions:} stack(A, C) and stack(B, D). clear(C) and clear(D) come from $A_0$. Open: holding(A), holding(B).
+\item \textbf{holding(A):} add pickup(A). ontable(A) comes from $A_0$. Its AE has \emph{three} possible producers: $A_0$, stack(A, C) and stack(B, D). stack(A, C) is impossible, because it comes \emph{after} pickup(A). The solution finally uses \textbf{stack(B, D)}.
+\item \textbf{clear(A):} add unstack(D, A). It leaves D in the arm, so add putdown(D).
+\item \textbf{holding(B):} add unstack(B, E). It gets AE from putdown(D).
+\end{enumerate}
+The AE links form a chain, so there is again only one order:
+\begin{center}\textbf{unstack(D, A), putdown(D), unstack(B, E), stack(B, D), pickup(A), stack(A, C).}\end{center}
+\textbf{One threat to notice} \added: stack(B, D) deletes clear(D), which unstack(D, A) needs. The order unstack(D, A) $\prec$ stack(B, D) takes care of it. I checked the plan by code: it is valid, and its 6 actions are optimal. GSP needed 10 with the same goals in the wrong order. \textbf{Plan space planning never had to choose a goal order.}
+\begin{warn}{Small points about the slides}
+\begin{itemize}
+\item Slides 49 and 52--54 give unstack(?X, A) the effect $\sim$onBC. It should be $\sim$on(?X, A).
+\item \textbf{T 02:47:} the lecturer notes that his drawings left out $\sim$holding for stack and putdown. In the slide file it is there.
+\end{itemize}
+\end{warn}
+\textbf{Try it yourself.} The Week 8 app, \texttt{goal\_stack\_stepper.html}, runs goal stack planning on all the problems of this week, in either goal order, or on your own blocks.
+
+\newpage
+\section{Week 8: comparing the algorithms}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYYY@{}}\toprule
+& \textbf{FSSP} & \textbf{BSSP} & \textbf{GSP} & \textbf{PSP}\\\midrule
+Searches in & states & goal descriptions & goals on a stack, plus one state & partial plans\\
+Direction & forwards & backwards & search backwards, plan forwards & none: any flaw first\\
+First action found & first in the plan & last in the plan & pushed before the actions that prepare for it & anywhere\\
+Branching & high & low & low & low per flaw\\
+Result & a sequence & a sequence, to be checked & a sequence & a partial order\\
+Works on goals & all together & all together & one at a time & in any order, mixed\\
+Optimal? & with breadth first search \added & with breadth first search \added & no & not guaranteed \added\\
+Sussman & finds 6 with breadth first search \added & -- & 10 or 14 & can find 6\\
+Weak point & huge tree & impossible subgoals & goal order & infinite space; no states to look at\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+& \textbf{Applicable (forwards)} & \textbf{Relevant (backwards)}\\\midrule
+Looks at & the state $S$ & the goal $G$\\
+Test & $pre(a)\subseteq S$ & produces some of $G$, deletes none of $G$\\
+Result & $(S\cup \textit{effects}^+)\setminus \textit{effects}^-$ & $(G\setminus \textit{effects}^+)\cup pre$\\\bottomrule
+\end{tabular}\end{center}
+
+\newpage
+\section{Week 8: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{STRIPS.} Complete knowledge, one agent, deterministic and instantaneous actions, hard goals on the final state. $(S,A,\gamma)$.
+
+\textbf{Operators} (preconditions $\mid$ added $\mid$ deleted)
+\begin{itemize}
+\item pickup(X): ontable(X), clear(X), AE $\mid$ holding(X) $\mid$ ontable(X), AE
+\item putdown(X): holding(X) $\mid$ ontable(X), AE $\mid$ holding(X)
+\item unstack(X,Y): on(X,Y), clear(X), AE $\mid$ holding(X), clear(Y) $\mid$ on(X,Y), AE
+\item stack(X,Y): holding(X), clear(Y) $\mid$ on(X,Y), AE $\mid$ holding(X), clear(Y)
+\end{itemize}
+\textbf{Forward.} Applicable: $pre(a)\subseteq S$. Progress: add, then delete. Sound, high branching.
+
+\textbf{Backward.} Relevant: adds something in $G$, deletes nothing in $G$. Regress: remove what $a$ adds, add $pre(a)$. Low branching, impossible subgoals, validity check.
+
+\textbf{GSP.} \fn{PushSet}: compound goal, then each goal. Pop: \emph{action} $\to$ add to plan, update $S$; \emph{compound goal, false} $\to$ push it again; \emph{goal, false} $\to$ push a relevant action, then its preconditions; \emph{true} $\to$ nothing. Last pushed, first solved. Linear, sound, not optimal.
+
+\textbf{Sussman.} C on A, B on the table; goal A on B on C. Non-serializable. Optimal 6: unstack(C,A), putdown(C), pickup(B), stack(B,C), pickup(A), stack(A,B).
+
+\textbf{PSP.} $\pi=\langle A,O,L,B\rangle$. Start with $A_0$ (effects = start state) and $A_\infty$ (preconditions = goals). Flaws:
+\begin{itemize}
+\item \emph{Open goal:} link from an existing action, or a new action. Always add the ordering too.
+\item \emph{Threat} $A_t$ to $(A_i,P,A_j)$: \textbf{promotion} $A_t\prec A_i$; \textbf{demotion} $A_j\prec A_t$; \textbf{separation}: a binding.
+\end{itemize}
+No flaws = solution.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item using pickup for a block that is on another block;
+\item changing the state when an action is pushed instead of popped;
+\item swapping promotion and demotion;
+\item stopping PSP with threats still there.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} B is on A, and A and C are on the table. The arm is empty. (a) Write the state. (b) Which actions are applicable? (c) Write the state after unstack(B, A).
+\item \textbf{(Easy)} Which of these are relevant to the goal $\{on(A,B),\,clear(C)\}$: stack(A, B), unstack(D, C), stack(A, C), pickup(A)? Give reasons.
+\item \textbf{(Easy)} Regress the goal $\{on(B,C),\,ontable(A)\}$ over stack(B, C), and then over unstack(B, A).
+\item \textbf{(Medium)} Run GSP: B is on A, C is on the table, and the goal is on(B, C). Show the stack after each pop.
+\item \textbf{(Medium)} A is on B, and C is on the table. Goal: $\{on(A,C),\,on(B,A)\}$. Which goal should GSP solve first? Give the plan for each order.
+\item \textbf{(Medium)} A partial plan has the causal link (unstack(C, A), clear(A), pickup(A)), and also contains stack(D, ?Y). (a) When is this a threat? (b) Write the three repairs as additions to $O$ or $B$.
+\item \textbf{(Medium)} Explain how the initial plan $\pi_0$ stores the start state and the goal. How many open goals does $\pi_0$ have for a goal of $k$ predicates?
+\item \textbf{(Exam)} B is on A, and D is on C; A and C are on the table. Goal: $\{on(A,C),\,on(B,D)\}$. (a) Give GSP's plan for each goal order. (b) Give an optimal plan. (c) Are the subgoals serializable?
+\item \textbf{(Exam)} Solve Sussman's anomaly by plan space planning. List the actions, the causal links and the threats, say how each is repaired, and give the final order.
+\item \textbf{(Exam)} True or false? Give a reason. (a) Forward planning can produce an invalid plan. (b) If GSP is given the goals in the best order, its plan is always optimal. (c) In GSP, an action popped from the stack is always applicable. (d) A partial plan with no open goals is a solution. (e) A partial order plan may stand for several different sequences.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all plans and traces by running code.
+
+\textbf{1.} (a) \{AE, ontable(A), on(B, A), clear(B), ontable(C), clear(C)\}. (b) \textbf{unstack(B, A)} and \textbf{pickup(C)}. Not pickup(A), because A is not clear; not pickup(B), because B is not on the table. (c) Delete on(B, A) and AE; add holding(B) and clear(A): \{ontable(A), clear(A), clear(B), holding(B), ontable(C), clear(C)\}.
+
+\textbf{2.} \textbf{stack(A, B): relevant.} It adds on(A, B), and deletes holding(A) and clear(B), which are not in the goal. \textbf{unstack(D, C): relevant.} It adds clear(C). \textbf{stack(A, C): not relevant.} It adds nothing in the goal, and deletes clear(C). \textbf{pickup(A): not relevant.} It adds only holding(A).
+
+\textbf{3.} Over stack(B, C): remove on(B, C), add holding(B) and clear(C):
+\[\{holding(B),\,clear(C),\,ontable(A)\}.\]
+Over unstack(B, A): remove holding(B) and add on(B, A), clear(B), AE:
+\[\{clear(C),\,ontable(A),\,on(B,A),\,clear(B),\,AE\}.\]
+This is allowed, because unstack(B, A) deletes only on(B, A) and AE, and neither is in the goal at that point. If B is on A and C is clear, the plan is unstack(B, A), stack(B, C).
+
+\textbf{4.}
+\begin{center}\footnotesize\begin{tabularx}{\linewidth}{@{}c>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{4.1cm}Y@{}}\toprule
+\textbf{Pop} & \textbf{Popped} & \textbf{What happens} & \textbf{Stack after} (top on the left)\\\midrule
+0 & -- & push the goals & on(B,C), \{on(B,C)\}\\
+1 & on(B,C) & not true: push stack(B,C) and its preconditions & clear(C), holding(B), \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \{on(B,C)\}\\
+2 & clear(C) & true & holding(B), \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \{on(B,C)\}\\
+3 & holding(B) & not true: push unstack(B,A) and its preconditions & on(B,A), clear(B), AE, \{on(B,A), clear(B), AE\}, \textbf{unstack(B,A)}, \dots\\
+4 & on(B,A) & true & clear(B), AE, \{on(B,A), clear(B), AE\}, \textbf{unstack(B,A)}, \{clear(C), holding(B)\}, \dots\\
+5 & clear(B) & true & AE, \{on(B,A), clear(B), AE\}, \textbf{unstack(B,A)}, \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \dots\\
+6 & AE & true & \{on(B,A), clear(B), AE\}, \textbf{unstack(B,A)}, \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \{on(B,C)\}\\
+7 & \{on(B,A), clear(B), AE\} & true & \textbf{unstack(B,A)}, \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \{on(B,C)\}\\
+8 & \textbf{unstack(B,A)} & \textbf{action 1}: add to the plan & \{clear(C), holding(B)\}, \textbf{stack(B,C)}, \{on(B,C)\}\\
+9 & \{clear(C), holding(B)\} & true & \textbf{stack(B,C)}, \{on(B,C)\}\\
+10 & \textbf{stack(B,C)} & \textbf{action 2}: add to the plan & \{on(B,C)\}\\
+11 & \{on(B,C)\} & true & empty\\
+\bottomrule\end{tabularx}\end{center}
+Plan: \textbf{unstack(B, A), stack(B, C)}.
+
+\textbf{5.} \textbf{on(A, C) first.} Plan: unstack(A, B), stack(A, C), pickup(B), stack(B, A): \textbf{4} actions, optimal. With on(B, A) first, GSP needs \textbf{10}: unstack(A, B), putdown(A), pickup(B), stack(B, A), unstack(B, A), putdown(B), pickup(A), stack(A, C), pickup(B), stack(B, A). Build a tower from the bottom up.
+
+\textbf{6.} (a) stack(D, ?Y) deletes clear(?Y). It is a threat if ?Y can be A and it can come between unstack(C, A) and pickup(A). (b) \textbf{Promotion:} add stack(D, ?Y) $\prec$ unstack(C, A) to $O$. \textbf{Demotion:} add pickup(A) $\prec$ stack(D, ?Y) to $O$. \textbf{Separation:} add ?Y $\ne$ A to $B$. (Here promotion with ?Y = A could not work: before unstack(C, A), block A is not clear, so nothing can be stacked on it.)
+
+\textbf{7.} The start state is stored as the effects of $A_0$, and the goal as the preconditions of $A_\infty$. There are no causal links yet, so all \textbf{$k$} goals are open.
+
+\textbf{8.} (a) \emph{on(A, C) first,} \textbf{8} actions: unstack(D, C), putdown(D), unstack(B, A), putdown(B), pickup(A), stack(A, C), pickup(B), stack(B, D). \emph{on(B, D) first,} \textbf{10} actions: unstack(B, A), stack(B, D), unstack(B, D), putdown(B), unstack(D, C), putdown(D), pickup(A), stack(A, C), pickup(B), stack(B, D).
+
+(b) \textbf{6} actions: unstack(D, C), putdown(D), unstack(B, A), stack(B, D), pickup(A), stack(A, C). B goes straight onto D, without touching the table.
+
+(c) \textbf{No.} Neither order gives 6. The optimal plan starts on on(A, C) by clearing C, then does on(B, D), and then finishes on(A, C). This is the same pattern as in Sussman's anomaly.
+
+\textbf{9.} \emph{Actions:} stack(A, B) and stack(B, C) for the goals; pickup(A) for holding(A); pickup(B) for holding(B); unstack(C, A) for clear(A); putdown(C) to free the arm.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
+\textbf{Consumer} & \textbf{Its preconditions, with their producers}\\\midrule
+$A_\infty$ & on(A, B) from stack(A, B); on(B, C) from stack(B, C)\\
+stack(A, B) & holding(A) from pickup(A); clear(B) from $A_0$\\
+stack(B, C) & holding(B) from pickup(B); clear(C) from $A_0$\\
+unstack(C, A) & on(C, A), clear(C), AE from $A_0$\\
+putdown(C) & holding(C) from unstack(C, A)\\
+pickup(B) & ontable(B), clear(B) from $A_0$; AE from putdown(C)\\
+pickup(A) & ontable(A) from $A_0$; clear(A) from unstack(C, A); AE from stack(B, C)\\\bottomrule
+\end{tabularx}\end{center}
+\emph{Threats.} stack(B, C) deletes clear(C), which unstack(C, A) needs: \textbf{demotion}, unstack(C, A) $\prec$ stack(B, C). stack(A, B) deletes clear(B), which pickup(B) needs: \textbf{demotion}, pickup(B) $\prec$ stack(A, B). The threats to AE disappear because each AE comes from the action just before.
+
+\emph{Final order:} \textbf{unstack(C, A), putdown(C), pickup(B), stack(B, C), pickup(A), stack(A, B)}. Six actions, optimal.
+
+\textbf{10.} (a) \textbf{False.} Every action is applicable when it is added, so every state reached is real.
+
+(b) \textbf{False.} With non-serializable subgoals, as in Sussman's anomaly, no order gives an optimal plan.
+
+(c) \textbf{True.} Its preconditions were pushed on top of it as a compound goal. The action is reached only after that compound goal has been found true.
+
+(d) \textbf{False.} There may still be threats.
+
+(e) \textbf{True.} Actions with no ordering between them can be done in any order. Every sequence that respects the ordering links is a valid plan.
+
+\end{document}

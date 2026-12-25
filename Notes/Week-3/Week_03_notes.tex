@@ -1,0 +1,863 @@
+% AI: Search Methods for Problem Solving -- Week 3 notes
+% Compile with: pdflatex Week_03_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 3}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 3: Heuristic Search and Escaping Local Optima\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All five lectures have transcripts. Lecture 3.3 is a live demo with \textbf{no slides}, so its notes rest on the transcript alone. Everything else has both.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+3.1 Heuristic search & Heuristic Search & H1--H25\\
+3.2 Hill climbing & Hill Climbing & H26--H39\\
+3.3 Algorithm demos & Algorithm Demos & None\\
+3.4 Solution space search & Solution Space Search & E1--E24\\
+3.5 Deterministic local search & Deterministic Local Search & E25--E46\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{H12} is slide 12 of \textit{3.\ AI-SMPS-POD-HeuristicSearch.pdf} and \src{E12} is slide 12 of \textit{4.\ AI-SMPS-POD-Escaping-Local-Optima.pdf}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+Slides E45 and T 28:42 of Lecture 3.5 preview \textbf{iterated hill climbing}, which is the subject of Lecture 4.1. It is introduced here and covered in Week 4.
+
+\newpage
+\section{Lecture 3.1: Heuristic search}
+\begin{idea}
+A \textbf{heuristic function} $h(N)$ estimates how far node $N$ is from the goal. \textbf{Best First Search} is the Week 2 algorithm with one change: OPEN is kept sorted on $h$, so the node that looks closest to the goal is always picked next. \src{H9--H13}
+\end{idea}
+\textbf{Link to the previous lecture.} Week 2 ended by noting that DFS, BFS and DFID are \emph{blind}: they search the same way wherever the goal is. This lecture gives search a sense of direction. \src{H6, T 02:16}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Heuristic function & An educated guess at the distance left & A function from a node to a number that estimates its distance to the goal, with $h(\text{goal})=0$ \src{H9}\\
+Hamming distance & How many pieces are wrong & Number of tiles out of place \src{H15}\\
+Manhattan distance & City-block distance & $|x_G-x_n|+|y_G-y_n|$ \src{H19}\\
+Euclidean distance & Straight-line distance & $\sqrt{(x_G-x_n)^2+(y_G-y_n)^2}$ \src{H18}\\
+Priority queue & A queue where the best goes first & The structure used for OPEN in practice \src{H11--H12}\\
+Local minimum & A dip that is not the lowest point & A node whose neighbours all have a higher $h$, though it is not the goal \src{H16}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{The idea: follow the slope}
+Water on a mountainside always takes the steepest way down. A blindfolded walker can copy it: test one step in each direction, then take the steepest. A search algorithm can do the same if every node has a height, and $h$ supplies that height. \src{H7--H9, T 02:52}
+
+A stone with weight but no momentum rolls down and stops at the first dip. It has no way to know that a deeper valley lies beyond the next ridge. Keep this picture in mind: it is the main problem of the whole week. \src{H8, T 04:29}
+
+\textbf{The user now supplies three functions}: \MoveGen, \GoalTest{} and $h$. Strictly, $h$ also depends on the goal, but by custom only the node is written. \src{T 06:03}
+
+\needspace{24\baselineskip}
+\subsection{Best First Search}
+\begin{algorithmic}[1]
+\Function{Best-First-Search}{$S$}
+\State OPEN $\gets(S,\textbf{null},h(S)):[\,]$
+\State CLOSED $\gets$ \textbf{empty list}
+\While{OPEN \textbf{is not empty}}
+ \State nodePair $\gets$ \textbf{head} OPEN
+ \State $(N,\_,\_)\gets$ nodePair
+ \If{\Call{GoalTest}{$N$} = \textsc{true}}
+  \State \Return \Call{ReconstructPath}{nodePair, CLOSED}
+ \Else
+  \State CLOSED $\gets$ nodePair : CLOSED
+  \State children $\gets$ \Call{MoveGen}{$N$}
+  \State newNodes $\gets$ \Call{RemoveSeen}{children, OPEN, CLOSED}
+  \State newPairs $\gets$ \Call{MakePairs}{newNodes, $N$}
+  \State \colorbox{ink!12}{OPEN $\gets\textbf{sort}_h$(newPairs \texttt{++} \textbf{tail} OPEN)}
+ \EndIf
+\EndWhile
+\State \Return \textbf{empty list}
+\EndFunction
+\end{algorithmic}
+\src{H13} Only the shaded line differs from DFS. The ``nodePair'' is now a triple: node, parent and $h$ value.
+
+\textbf{Efficiency.} Sorting everything each time is wasteful. You can sort just the new nodes and merge them in, and in practice OPEN is a priority queue. \src{H12, T 10:24}
+
+\textbf{Tie-breaking.} The slides do not state a rule. \added{} These notes read the shaded line literally with a \emph{stable} sort, so when two nodes have equal $h$, the newer one comes first. Say which rule you use if a question has ties.
+
+\subsection{Trace: the city map}
+Slide H20 finds a route on a map with $h$ = Manhattan distance. The slide's nodes have no names, so I have added letters. \added{} I read the roads off the drawing.
+\begin{center}
+\begin{tikzpicture}[x=1.45cm,y=0.92cm,every node/.style={font=\footnotesize}]
+\tikzset{q/.style={nd,minimum size=0.78cm,align=center,font=\scriptsize},c/.style={q,fill=ink!18}}
+\node[c,draw=ink,very thick] (S) at (0,6){S\\[-2pt]14};
+\node[q] (A) at (2,6){A\\[-2pt]12};
+\node[q] (B) at (0,5){B\\[-2pt]13};
+\node[c] (C) at (2,4){C\\[-2pt]10};
+\node[c] (D) at (4,3){D\\[-2pt]7};
+\node[c] (E) at (4,5){E\\[-2pt]9};
+\node[q] (F) at (1,3){F\\[-2pt]10};
+\node[c] (H) at (5,4){H\\[-2pt]7};
+\node[c] (I) at (3,3){I\\[-2pt]8};
+\node[c] (J) at (7,5){J\\[-2pt]6};
+\node[q] (K) at (6,6){K\\[-2pt]8};
+\node[c] (L) at (7,3){L\\[-2pt]4};
+\node[q] (M) at (6,2){M\\[-2pt]4};
+\node[c] (N) at (7,1){N\\[-2pt]2};
+\node[q] (P) at (0,1){P\\[-2pt]9};
+\node[q] (Q) at (1,0){Q\\[-2pt]7};
+\node[q] (R) at (3,1){R\\[-2pt]6};
+\node[q] (T) at (4,0){T\\[-2pt]4};
+\node[c,draw=goalc,very thick] (G) at (8,0){G\\[-2pt]0};
+\draw[cyan!70!blue,very thick,opacity=.5] (0.1,-0.35) .. controls (1.2,1.7) and (4.2,2.2) .. (5.4,2.9) .. controls (6.2,3.7) and (6.4,4.3) .. (7.9,5.4) node[right,opacity=1]{river};
+\draw[black!55] (S)--(A);
+\draw[black!55] (S)--(B);
+\draw[ink,line width=2pt] (S)--(C);
+\draw[black!55] (A)--(K);
+\draw[black!55] (K)--(J);
+\draw[black!55] (C)--(D);
+\draw[ink,line width=2pt] (C)--(E);
+\draw[black!55] (C)--(F);
+\draw[black!55] (D)--(H);
+\draw[black!55] (D)--(I);
+\draw[ink,line width=2pt] (E)--(J);
+\draw[ink,line width=2pt] (J)--(L);
+\draw[black!55] (L)--(M);
+\draw[ink,line width=2pt] (L)--(N);
+\draw[ink,line width=2pt] (N)--(G);
+\draw[black!55] (B)--(P);
+\draw[black!55] (P)--(F);
+\draw[black!55] (P)--(Q);
+\draw[black!55] (Q)--(R);
+\draw[black!55] (R)--(F);
+\draw[black!55] (R)--(M);
+\draw[black!55] (R)--(T);
+\draw[black!55] (T)--(M);
+\draw[black!55] (M)--(N);
+\end{tikzpicture}
+\end{center}
+Each circle shows the letter and $h$. Shaded nodes end up on CLOSED, and the thick line is the path found.
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}cclYl@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after}, with $h$ (head first) & \textbf{CLOSED} (newest first)\\\midrule
+0 & -- & -- & S 14 & empty\\
+1 & S & A, B, C & C 10, A 12, B 13 & S\\
+2 & C & D, E, F & D 7, E 9, F 10, A 12, B 13 & C S\\
+3 & D & H, I & H 7, I 8, E 9, F 10, A 12, B 13 & D C S\\
+4 & H & none & I 8, E 9, F 10, A 12, B 13 & H D C S\\
+5 & I & none & E 9, F 10, A 12, B 13 & I H D C S\\
+6 & E & J & J 6, F 10, A 12, B 13 & E I H D C S\\
+7 & J & K, L & L 4, K 8, F 10, A 12, B 13 & J E I H D C S\\
+8 & L & M, N & N 2, M 4, K 8, F 10, A 12, B 13 & L J E I H D C S\\
+9 & N & G & G 0, M 4, K 8, F 10, A 12, B 13 & N L J E I H D C S\\
+10 & G & \multicolumn{3}{l}{\textbf{goal}: path S, C, E, J, L, N, G}\\
+\bottomrule\end{tabularx}\end{center}
+\textbf{What to notice} \src{H20, T 22:53}
+\begin{itemize}
+\item Steps 3 to 5 are a \textbf{dead end}. D, H and I look close to the goal, but the river is in the way and $h$ cannot see it.
+\item The search recovers because the other options are still on OPEN. At step 6 it falls back to E.
+\item The path is $S,C,E,J,L,N,G$, with 6 moves.
+\end{itemize}
+The lecturer's real-life version is a trip from IIT Madras to the Anna University Alumni Club. Best First Search heads for the river bank opposite the club, then has to back away and find a bridge. \src{H21--H23, T 24:10}
+
+\subsection{Heuristics for the Eight-puzzle}
+Two choices \src{H15, T 14:15}: $h_1$ = Hamming distance, and $h_2$ = sum of the Manhattan distances of the tiles from their homes.
+
+\textbf{``Which state is closest to the goal?''} Slide H15 asks this about the three moves from the start state and does not answer. \added{} I computed all the values:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}\toprule
+& \textbf{Start} & \textbf{R (tile 6)} & \textbf{U (tile 8)} & \textbf{L (tile 2)}\\\midrule
+$h_1$ Hamming & 5 & 5 & 5 & \textbf{4}\\
+$h_2$ Manhattan & 9 & \textbf{8} & 10 & \textbf{8}\\
+True distance in moves & 13 & \textbf{12} & 14 & 14\\\bottomrule
+\end{tabular}\end{center}
+$h_1$ prefers L, $h_2$ cannot decide between R and L, and the right answer is R. This shows that \emph{estimates can mislead}.
+
+\textbf{A local minimum} \src{H16, T 16:02}. The goal is 1 to 8 in reading order with the gap last.
+\begin{center}\small
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{@{}c@{\qquad\qquad}c@{\qquad\qquad}c@{}}
+\begin{tabular}{|c|c|c|}\hline 1&2&7\\\hline4&5&6\\\hline &8&3\\\hline\end{tabular} &
+\begin{tabular}{|c|c|c|}\hline 1&2&7\\\hline &5&6\\\hline4&8&3\\\hline\end{tabular} &
+\begin{tabular}{|c|c|c|}\hline 1&2&7\\\hline4&5&6\\\hline8& &3\\\hline\end{tabular}\\[18pt]
+state: $h_1=2$, $h_2=6$ & tile 4 down: $h_1=3$, $h_2=7$ & tile 8 left: $h_1=3$, $h_2=7$
+\end{tabular}\end{center}
+Tiles 3 and 7 are out of place. Tile 3 is 2 steps from home and tile 7 is 4 steps, so $h_2=6$. \emph{Both} moves make $h$ worse, though one of them must be the way forward.
+
+\textbf{Similarity} is the inverse of distance. People solving a puzzle often think ``does this look more like the goal?'' \src{H17, T 18:33}
+
+\subsection{Properties of Best First Search}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Complete? & Yes on finite spaces. Sorting OPEN does not discard anything, so every reachable node is eventually inspected \src{T 26:15}\\
+Shortest path? & Not guaranteed. It may take a five-move route when a two-move route exists \src{H25, T 27:48}\\
+Time and space & Depend on $h$. With a perfect $h$ the frontier is linear, like DFS. Typically both are exponential \src{H24; 3.2, T 00:16}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{26\baselineskip}
+\subsection{Python version \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def best_first(start, move_gen, goal_test, h):
+    open_list, closed = [(start, None)], []
+    while open_list:
+        pair, rest = open_list[0], open_list[1:]
+        node = pair[0]
+        if goal_test(node):
+            return reconstruct_path(pair, closed)     # from Week 2
+        closed = [pair] + closed
+        seen = {n for n, _ in rest + closed}
+        new_pairs = [(c, node) for c in move_gen(node) if c not in seen]
+        open_list = sorted(new_pairs + rest, key=lambda p: h(p[0]))
+    return []
+
+def reconstruct_path(pair, closed):
+    node, parent = pair
+    path, parent_of = [node], dict(closed)
+    while parent is not None:
+        path = [parent] + path
+        parent = parent_of[parent]
+    return path
+\end{lstlisting}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Adding up $h$ along the path. Best First Search uses only the $h$ of the node itself and ignores the distance already travelled. Combining both is A*, in Week 5.
+\item Counting the blank as a tile in Hamming or Manhattan distance.
+\item Stopping when the goal joins OPEN. It must be \emph{picked}.
+\end{itemize}
+\begin{warn}{Where the slides and transcript slip}
+\begin{itemize}
+\item \textbf{H4:} it says BFS adds candidates at the \emph{head} of OPEN. It should say \textbf{tail}, as the arrow shows.
+\item \textbf{H18:} one distance is labelled 8.42. The node is at $(6,6)$ and the goal at $(0,0)$, so it should be $\sqrt{72}\approx\mathbf{8.49}$.
+\item \textbf{T 20:37:} the transcript puts the start at the top right and the goal at the bottom left. On the slide, the start is top \emph{left} and the goal is bottom \emph{right}.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 3.2: Hill climbing}
+\begin{idea}
+Hill climbing moves to the best neighbour \textbf{only if it is better}, and otherwise stops. It keeps no OPEN list, so it needs constant space and is fast, but it can get stuck on a \textbf{local optimum}. How often that happens depends on the heuristic. \src{H26--H27, H38}
+\end{idea}
+\textbf{Link to the previous lecture.} Best First Search can need exponential space because it remembers every option. Hill climbing asks what happens if we remember none.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Local search & Look only at what is next to you & Search that keeps just the current node and its neighbours \src{T 00:16}\\
+Local optimum & The top of a small hill & A node with no better neighbour that is not the best overall\\
+Global optimum & The highest peak & The best value in the whole space. It corresponds to the solution \src{H27}\\
+Plateau & Flat ground & A region where the neighbours all have the same value \src{H38}\\
+Greedy & Take the best-looking step now & Choosing the best neighbour without looking further \src{T 22:22}\\
+Static function & Judge by looking, not by searching & A heuristic computed from the state alone, in constant time \src{T 22:22}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{15\baselineskip}
+\subsection{The algorithm}
+\begin{algorithmic}[1]
+\Function{Hill-Climbing}{Start}
+\State node $\gets$ Start
+\State newNode $\gets$ \textbf{head}($\textbf{sort}_h$(\Call{MoveGen}{node}))
+\While{$h$(newNode) $<h$(node)}
+ \State node $\gets$ newNode
+ \State newNode $\gets$ \textbf{head}($\textbf{sort}_h$(\Call{MoveGen}{node}))
+\EndWhile
+\State \Return node
+\EndFunction
+\end{algorithmic}
+\src{H26} This version \emph{minimises} $h$. For a maximisation problem, use $>$ and take the largest. The two are the same problem with the sign of $h$ changed. \src{T 05:43}
+
+\textbf{Three changes from Best First Search}
+\begin{itemize}
+\item \textbf{No OPEN list.} The lecturer says it has ``burnt its bridges'': rejected neighbours are gone for good. \src{H26, T 00:16}
+\item \textbf{A new stopping rule.} It stops when no neighbour is better, not when it finds the goal. It treats the task as \emph{optimisation}. \src{H27}
+\item \textbf{No sorting needed.} One scan for the best neighbour is enough.
+\end{itemize}
+
+\needspace{9\baselineskip}
+\textbf{Trace on the city map from Lecture 3.1}
+\begin{center}\small
+\begin{tabular}{@{}cclll@{}}\toprule
+\textbf{Step} & \textbf{At} & \textbf{Neighbours, with $h$} & \textbf{Best} & \textbf{Decision}\\\midrule
+1 & S (14) & A 12, B 13, C 10 & C & $10<14$: move\\
+2 & C (10) & S 14, D 7, E 9, F 10 & D & $7<10$: move\\
+3 & D (7) & C 10, H 7, I 8 & H & $7\not<7$: \textbf{stop at D}\\\bottomrule
+\end{tabular}\end{center}
+\added{} Hill climbing fails where Best First Search succeeded, because it threw E away at step 2.
+
+\subsection{Properties}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lY@{}}\toprule
+Space & \textbf{Constant}: the current node and its neighbours \src{H27}\\
+Time & \textbf{Linear} in the number of steps climbed \src{H27, T 04:01}\\
+Complete? & \textbf{No.} It may stop at a local optimum \src{H27}\\
+Best answer? & Not guaranteed\\\bottomrule
+\end{tabularx}\end{center}
+\added{} It always stops on a finite space, because every move strictly improves $h$ and so no node can repeat.
+
+\subsection{Even good solutions go uphill}
+Slide H30 plots $h$ along a \emph{given} solution of the Eight-puzzle:
+\begin{center}\small
+\begin{tabular}{@{}lcccccccc@{}}\toprule
+\textbf{State} & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7\\\midrule
+Hamming & 4 & \textbf{3} & 4 & 4 & 3 & 2 & 1 & 0\\
+Manhattan & 5 & \textbf{4} & 5 & 4 & 3 & 2 & 1 & 0\\\bottomrule
+\end{tabular}\end{center}
+State 1 is a local minimum: every move from it is worse. Hill climbing stops there. Best First Search carries on, because it kept its other options. \src{H30, T 07:40}
+
+Rubik's cube is worse. To solve the second layer you must disturb the finished first layer, so $h$ swings up and down all the way. \src{H31, T 10:12}
+
+\subsection{Blocks world: the heuristic decides}
+Move one clear block at a time, onto another clear block or the table. This is a \emph{maximisation} problem. \src{H32, T 10:43}
+\begin{center}
+\begin{tikzpicture}[x=0.75cm,y=0.55cm,b/.style={draw=black!70,minimum width=0.7cm,minimum height=0.52cm,fill=ink!8,font=\small}]
+\foreach \l [count=\i from 0] in {D,C,B,A} \node[b] at (0,\i){\l};\foreach \l [count=\i from 0] in {F,E} \node[b] at (1.4,\i){\l};
+\draw[thick] (-0.8,-0.5)--(2.2,-0.5) node[midway,below,font=\small]{Start};
+\foreach \l [count=\i from 0] in {D,C,B,E,A} \node[b] at (7,\i){\l};\node[b] at (8.4,0){F};
+\draw[thick] (6.2,-0.5)--(9.2,-0.5) node[midway,below,font=\small]{Goal};
+\draw[-Latex,thick] (3.2,1.4)--(5.2,1.4);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+\item \textbf{$h_1$}: $+1$ for each block sitting on the correct block or table, $-1$ for each one that is not.
+\item \textbf{$h_2$}: $+n$ for a block on a \emph{correct structure} of $n$ blocks, $-n$ if the structure is wrong.
+\end{itemize}
+The lecturer's worked values count $n$ so that a block on the table scores 1, the next scores 2, and so on. \src{T 10:43}
+
+\textbf{The start state.} $h_1=(-1)_A+1_B+1_C+1_D+(-1)_E+1_F=2$, and the goal scores 6.
+
+The four possible first moves, on both heuristics:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}\toprule
+\textbf{State, by move} & $h_1$ & $h_2$ \textbf{recomputed} \added & $h_2$ \textbf{on the slides}\\\midrule
+Start & 2 & 1 & $-1$\\
+P: A to table & 2 & \textbf{4} & \textbf{6}\\
+Q: A onto E & \textbf{4} & 2 & 2\\
+R: E onto A & 2 & $-2$ & $-4$\\
+T: E to table & 2 & 2 & 0\\\bottomrule
+\end{tabular}\end{center}
+\begin{itemize}
+\item \textbf{With $h_1$, hill climbing fails.} It moves to Q, because A belongs on E. But E is in the wrong place. All four moves from Q score 2, so it stops at a local maximum. \src{H33--H35}
+\item \textbf{With $h_2$, it succeeds.} It moves A to the table (P), then E onto B (X, $h_2=10$), then A onto E, reaching the goal with $h_2=16$. \src{H36--H37, T 17:07--19:09}
+\end{itemize}
+\textbf{Why $h_2$ is better.} $h_1$ rewards A for being on E even though the pile under E is wrong. $h_2$ looks at the whole pile.
+\begin{warn}{The $h_2$ values on slides H32, H36 and H37 are inconsistent}
+Using the lecturer's own method, the start scores $1_D+2_C+3_B-4_A+1_F-2_E=\mathbf{1}$, not $-1$. The slide values for P, R and T are also off by 2, while Q (2), X (10) and the goal (16) are right. I found no single reading of the rule that gives all the slide values. The \emph{ranking of the best move is the same}, so the lesson stands. In an exam, show your sum for each block.
+\end{warn}
+
+\subsection{Heuristics define the terrain}
+The heuristic \emph{is} the landscape. The ideal is a surface that rises steadily to a single peak. It need not be a straight line. Real heuristics have local maxima and plateaus. \src{H38, T 20:50}
+
+\textbf{Where do good heuristics come from?} One method is to solve a \textbf{relaxed} version of the problem. Suppose tiles could slide over each other. The number of moves would then be exactly the Manhattan distance. Planners use this idea, provided the relaxed problem can be solved in polynomial time. \src{T 26:29}
+
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Moving to an \emph{equal} neighbour. The test is strict, so hill climbing stops on a plateau.
+\item Taking the first better neighbour. This version takes the \emph{best} one.
+\item Assuming it found the goal because it stopped.
+\end{itemize}
+\begin{warn}{A slip on slide H27}
+It speaks of ``the exponential space for BFS and DFS''. Week 2 showed that DFS needs only \emph{linear} space for OPEN. Hill climbing still improves on both.
+\end{warn}
+
+\newpage
+\section{Lecture 3.3: Algorithm demos}
+\begin{idea}
+The lecturer runs DFS, BFS, Best First Search and hill climbing on the same random graphs. The demos show the theory in action: \textbf{only the two heuristic methods head for the goal}, and only hill climbing can fail to arrive.
+\end{idea}
+\textbf{Link to the previous lecture.} No new algorithm appears. The demo compares the four seen so far, with a preview of A*. There are no slides, so this section uses only the transcript.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Algorithm & \textbf{What the demo showed} & \textbf{When the goal was moved}\\\midrule
+DFS & Wandered over most of the graph and found a long, winding path \src{T 01:06} & Followed the same route as before \src{T 07:28--07:58}\\
+BFS & Stayed near the start, explored much of the space, and found the shortest path \src{T 04:22, 08:43} & Same pattern of exploration \src{T 13:57}\\
+Best First & Went almost straight to the goal. Its path was not always the shortest \src{T 03:56, 09:14} & Changed direction towards the new goal \src{T 11:50--12:56}\\
+Hill climbing & Headed for the goal, but got stuck on two of the graphs \src{T 04:22, 09:46} & Reached the goal when no local optimum was in the way \src{T 13:31}\\
+A* (preview) & Same shortest path as BFS with much less search \src{T 10:34} & Not shown\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Several goals} \src{T 13:57--17:29}. For a heuristic method, $h(N)$ is the \emph{smallest} of the distances to the different goals. Search then settles on one goal: each step towards it makes it look closer still. DFS and BFS simply stop at whichever goal they pick first.
+
+\textbf{Try it yourself.} The Week 3 app, \texttt{heuristic\_search\_stepper.html}, runs Best First Search and hill climbing on the city map. Move the goal and watch the route change.
+
+\begin{warn}{Garbled transcript}
+At 09:14 the lecturer praises Best First Search, but the transcript ends with ``that is the advantage of depth first search''. It should be \textbf{best first search}. At 16:09 onwards, one sentence also says Best First Search ``did not have a sense of direction'', which contradicts the rest of the demo.
+\end{warn}
+
+\newpage
+\section{Lecture 3.4: Solution space search}
+\begin{idea}
+Instead of building a solution step by step, start with a \emph{complete but possibly wrong} candidate and keep changing it. Every node is then a candidate solution, so \textbf{finding the goal node is the whole job}: there is no path to rebuild. SAT and the travelling salesman problem (TSP) are the main examples. \src{E7--E12}
+\end{idea}
+\textbf{Link to the previous lecture.} Hill climbing gets stuck, and Best First Search is too costly. Before fixing hill climbing, the course sets up the kind of space in which local search is mostly used. \src{E6}
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Solution space & All the complete answers, good and bad & The space whose nodes are candidate solutions \src{E7}\\
+Synthesis & Build piece by piece & Constructive search from an empty start \src{E8}\\
+Perturbation & Tweak a complete answer & Generating new candidates by changing a given one \src{E8, E10}\\
+Neighbourhood function & The allowed tweaks & \MoveGen{} for a solution space \src{E10}\\
+SAT & Can this formula be made true? & Find truth values that make a Boolean formula true \src{E9}\\
+CNF & An AND of ORs & A conjunction of clauses, each a disjunction of variables or their negations \src{E9}\\
+TSP & The cheapest round trip & Find a Hamiltonian cycle of least cost \src{E12}\\\bottomrule
+\end{tabularx}\end{center}
+
+\subsection{Synthesis and perturbation}
+\textbf{N-queens} shows both \src{E8, T 03:11}:
+\begin{itemize}
+\item \textbf{Synthesis:} place a queen in row 1, then row 2, and so on, backing up when stuck.
+\item \textbf{Perturbation:} write a full board as a list, one column per row. $[a,c,e,b,f,d]$ puts the row 1 queen in column $a$, the row 2 queen in $c$, and so on. Permuting the list gives new candidates.
+\end{itemize}
+\added{} The candidate $[a,c,e,b,f,d]$ is not a solution. The queens in rows 2 and 5 share a diagonal, and so do those in rows 4 and 6. A permutation never repeats a row or column, so only diagonals need checking. The 6-queens problem has 4 solutions, one of which is $[b,d,f,a,c,e]$.
+
+Planning problems can also be searched this way. Each node is then a candidate \emph{plan}, and we speak of searching the \textbf{plan space}. This returns in Week 8. \src{E7}
+
+\subsection{SAT as solution space search}
+With $N$ variables there are $2^N$ candidates, each a string of $N$ bits. The simplest neighbourhood function flips one bit \src{E10}:
+\[1011010\ \to\ 0011010,\ 1111010,\ 1001010,\ 1010010,\ 1011110,\ 1011000,\ 1011011\]
+A natural heuristic is the \textbf{number of clauses satisfied}, which we maximise. The slides' five-variable example has six clauses:
+\[(b\lor\lnot c)\land(c\lor\lnot d)\land(\lnot b)\land(\lnot a\lor\lnot e)\land(e\lor\lnot c)\land(\lnot c\lor\lnot d)\]
+\added{} It has three solutions, writing the bits in the order $abcde$: 00000, 00001 and 10000.
+
+\subsection{TSP: building a tour greedily}
+\textbf{Setup.} If two cities have no road between them, add one with a very high cost. Then \emph{every} permutation of the cities is a valid candidate. \src{E12, T 09:00}
+
+Three constructive heuristics:
+\begin{enumerate}
+\item \textbf{Nearest neighbour.} Start at a city and keep going to the nearest unvisited one. A variation extends the tour at either end. \src{E13--E14}
+\item \textbf{Greedy.} Sort all edges and add the shortest available, as long as no city gets a third edge and no loop closes early. It resembles Kruskal's algorithm for spanning trees. \src{E13, E15, T 11:20, 14:15}
+\item \textbf{Savings.} Start with $n-1$ two-city loops through a base city. Do $n-2$ merges. Each merge removes two edges at the base and joins the two loose cities, choosing the pair that saves most. \src{E16, T 15:35}
+\end{enumerate}
+In symbols \added, joining $i$ and $j$ around base $b$ saves $d(b,i)+d(b,j)-d(i,j)$.
+
+\textbf{Worked example} \added. Six cities: $A(4,0)$, $B(1,0)$, $C(6,4)$, $D(0,6)$, $E(9,7)$, $F(5,7)$, with straight-line distances.
+\begin{center}\small
+\begin{minipage}{0.42\linewidth}\centering
+\begin{tabular}{@{}c|ccccc@{}}
+&B&C&D&E&F\\\hline
+A&3.0&4.5&7.2&8.6&7.1\\
+B&&6.4&6.1&10.6&8.1\\
+C&&&6.3&4.2&3.2\\
+D&&&&9.1&5.1\\
+E&&&&&4.0\\
+\end{tabular}\end{minipage}
+\begin{minipage}{0.55\linewidth}\centering
+\begin{tikzpicture}[x=0.36cm,y=0.36cm]
+\newcommand{\cities}{\foreach \n/\x/\y in {A/4/0,B/1/0,C/6/4,D/0/6,E/9/7,F/5/7} \node[nd,minimum size=0.42cm,font=\scriptsize] (\n) at (\x,\y){\n};}
+\cities \draw (A)--(B)--(D)--(F)--(C)--(E)--(A);\node[font=\small] at (4.5,-1.7){Nearest neighbour: 30.19};
+\begin{scope}[xshift=4.3cm]\cities \draw[goalc,thick] (A)--(B)--(D)--(F)--(E)--(C)--(A);\node[font=\small] at (4.5,-1.7){Optimal: 26.90};\end{scope}
+\end{tikzpicture}\end{minipage}
+\end{center}
+\begin{itemize}
+\item \textbf{Nearest neighbour from A:} A, B (3.0), D (6.1), F (5.1), C (3.2), E (4.2), back to A (8.6). Total \textbf{30.19}. The last leg home is long because the method never plans for it.
+\item \textbf{Greedy:} take AB (3.0), CF (3.2) and EF (4.0). Reject CE, which closes a loop. Take AC (4.5). Reject DF, because F already has two edges. Take BD (6.1). Every other edge fails until DE (9.1). Tour A, B, D, E, F, C: \textbf{29.77}.
+\item \textbf{Savings from A:} merge EF (saves 11.67), DF (9.18), CE (8.83), then BD (4.13). Tour A, B, D, F, E, C: \textbf{26.90}, which is optimal here.
+\end{itemize}
+This matches the slides, where the savings tour looks closest to the optimal one \src{E17, T 17:17}. None of the three is guaranteed to be optimal.
+
+\subsection{TSP: improving a tour by perturbation}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y l@{}}\toprule
+Operator & \textbf{What it does} & \textbf{Choices}\\\midrule
+2-city exchange \src{E18} & Swap the positions of two cities in the tour & $\binom n2$ pairs of cities\\
+2-edge exchange \src{E19} & Remove two edges and reconnect the pieces the other way & $\binom n2$ pairs of edges\\
+3-edge exchange \src{E20} & Remove three edges and reconnect with new ones & $\binom n3$ triples, 4 ways each\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Why exchange edges?} Edges carry the cost, so you can aim at the long ones. \src{T 20:06} A 2-city exchange is one case of a 4-edge exchange. \src{E20}
+
+\added{} \emph{Example.} In the nearest neighbour tour above, remove the edges FC and EA, and add FE and CA. The edge CE stays but is travelled the other way. This one 2-edge exchange turns the 30.19 tour into the optimal 26.90 tour.
+
+\added{} \emph{A detail.} Removing two edges that share a city changes nothing. So a 2-edge exchange gives only $n(n-3)/2$ different new tours, which is 9 when $n=6$.
+
+\subsection{How hard are these problems?}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+& \textbf{SAT} & \textbf{TSP}\\\midrule
+Class & NP-complete & NP-hard\\
+Candidates & $2^N$ & $N!$ on the slide; $(N-1)!/2$ different tours\\
+Checking an answer & Quick: polynomial time & Easy to see it is a tour, hard to know it is the \emph{shortest}\\\bottomrule
+\end{tabularx}\end{center}
+\src{E21--E22, T 21:45--22:36} The division works because a tour can start at any of its $N$ cities and be read in either direction. For 100 variables there are about $10^{30}$ assignments. For 100 cities, $N!$ is about $10^{158}$.
+
+Testing a million candidates a second, slide E23 estimates 1.1 years for 50 variables, using deliberately rounded units (100 seconds to a minute, 1000 days to a year). \added{} With real units it is about \textbf{36 years}. Either way, brute force is hopeless, and that is why local search matters.
+\begin{warn}{Two points to treat with care \normalfont[Added]}
+\begin{itemize}
+\item Slide E21 says TSP ``requires factorial time to solve''. That is true of \emph{brute force}. Exact methods based on dynamic programming take exponential time, which is still huge but less than factorial.
+\item At T 21:45 the lecturer credits Garey and Johnson with using SAT to define NP-completeness. They wrote the standard textbook. The result itself is due to Cook and Levin.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Lecture 3.5: Deterministic local search}
+\begin{idea}
+Hill climbing only \textbf{exploits} the gradient. To escape local optima a search must also \textbf{explore}. This lecture gives three deterministic ways: keep several options (\textbf{beam search}), widen the neighbourhood (\textbf{variable neighbourhood descent}), or move anyway but forbid going straight back (\textbf{tabu search}). \src{E26--E39}
+\end{idea}
+\textbf{Link to the previous lecture.} Lecture 3.4 set up solution spaces with neighbourhood functions. This one repairs hill climbing within them.
+
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Exploitation & Follow what looks good & Moving along the gradient of $h$ \src{E27}\\
+Exploration & Try somewhere new & Moving away from the trodden path \src{E27}\\
+Beam width $b$ & How many options to carry & Number of best nodes kept at each level \src{E28}\\
+$N_i$ & Flip exactly $i$ bits & Neighbourhood function that changes $i$ bits \src{E30}\\
+Tabu tenure $tt$ & How long a move stays banned & Number of cycles for which a changed bit cannot be changed again \src{E36--E37}\\
+Aspiration criterion & The exception to the ban & Allow a tabu move if it beats bestSeen \src{E38}\\
+Ridge & A level path & An edge joining two nodes of equal value \src{E42}\\\bottomrule
+\end{tabularx}\end{center}
+
+\needspace{16\baselineskip}
+\subsection{Method 1: beam search}
+Keep the best $b$ nodes at each level instead of one. The slides describe it without pseudocode. \added{} In this course's style:
+\begin{algorithmic}[1]
+\Function{Beam-Search}{Start, $b$}
+\State beam $\gets$ [Start]
+\Repeat
+ \State candidates $\gets$ all neighbours of every node in beam
+ \State newBeam $\gets$ best $b$ nodes of candidates
+ \If{no node in newBeam is better than the best in beam} \Return best node in beam \EndIf
+ \State beam $\gets$ newBeam
+\Until{a goal is in beam}
+\State \Return the goal
+\EndFunction
+\end{algorithmic}
+\textbf{Trace with $b=2$} on the five-variable formula from Lecture 3.4, starting at 11111 \src{E29, T 02:28}:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Level} & \textbf{Beam, with value} & \textbf{What happened}\\\midrule
+0 & 11111 (3) & Start\\
+1 & 01111 (4), 11101 (4) & The best 2 of 5 neighbours\\
+2 & 01101 (5), 01101 (5) & The best 2 of 10. Both parents lead to the \emph{same} node\\
+3 & none better than 5 & Neighbours score only 4 or 5, so it stops without a solution\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{The point.} A wider beam helps but does not guarantee success. The slide marks a node that was dropped, 01110 (value 3). From there, 01100 (4), 01000 (5), 00000 (6) climbs straight to a solution.
+
+\added{} \emph{Two further observations.} The beam wasted a place by holding 01101 twice, so in practice remove duplicates. Also, \textbf{no} strict climb from 11111 could work here. Going from 3 to 6 allows at most 3 steps, but the nearest solution is 4 flips away.
+
+\subsection{Method 2: change the neighbourhood}
+The heuristic \emph{and} the neighbourhood function together define the terrain. \src{E30, T 05:36} With 5 variables, $N_1$ gives 5 neighbours, $N_2$ gives $\binom52=10$, and $N_{12}$ (one or two flips) gives 15.
+
+\textbf{The trade-off} \src{E31, T 08:02}. A denser neighbourhood makes it less likely that nothing better is in sight, but there is more to inspect at every step. The densest, $N_{1-n}$, sees the whole space. It never gets stuck, but it is brute force.
+
+\textbf{Variable neighbourhood descent (VND)} climbs with the sparsest function first and switches to a denser one only when stuck:
+\needspace{11\baselineskip}
+\begin{algorithmic}[1]
+\Function{VariableNeighbourhoodDescent}{\,}
+\State node $\gets$ start
+\For{$i\gets1$ \textbf{to} $n$}
+ \State moveGen $\gets$ \Call{MoveGen}{$i$}
+ \State node $\gets$ \Call{HillClimbing}{node, moveGen}
+\EndFor
+\State \Return node
+\EndFunction
+\end{algorithmic}
+\src{E32} The hope is that most of the climbing happens cheaply with sparse functions, and only a few steps need dense ones.
+
+\subsection{Method 3: best neighbour, then tabu search}
+\textbf{Best Neighbour} moves to the best neighbour \emph{even if it is worse}, and remembers the best node seen. It needs an outside stopping rule, such as a number of moves. \src{E33, T 11:47}
+
+\textbf{Its flaw:} it steps off the peak and then straight back, because the peak is the best neighbour of the node next to it. \src{E34, T 13:13}
+
+\needspace{17\baselineskip}
+\textbf{Tabu search} adds one word, \emph{allowed}:
+\needspace{11\baselineskip}
+\begin{algorithmic}[1]
+\Function{Tabu-Search}{Start}
+\State $N\gets$ Start; \quad bestSeen $\gets N$
+\Repeat
+ \State $N\gets$ \textbf{best}(\colorbox{ink!12}{\textbf{allowed}}(\Call{MoveGen}{$N$}))
+ \If{$N$ \textbf{is better than} bestSeen} \State bestSeen $\gets N$ \EndIf
+\Until{some termination criterion}
+\State \Return bestSeen
+\EndFunction
+\end{algorithmic}
+\src{E35} The word comes from the Tongan for something that must not be touched because it is sacred.
+
+\textbf{The memory array $M$.} One counter per bit, all starting at 0. When a bit is flipped, its counter is set to $tt$. All other counters drop by 1 at each move, to a minimum of 0. A bit can be flipped only when its counter is 0. The slides' run with $tt=2$ \src{E37, T 16:10}:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Candidate} & \textbf{Change} & $M$\\\midrule
+1011010 & start & 0 0 0 0 0 0 0\\
+1001010 & bit 3 & 0 0 \textbf{2} 0 0 0 0\\
+1001000 & bit 6 & 0 0 1 0 0 \textbf{2} 0\\
+0001000 & bit 1 & \textbf{2} 0 0 0 0 1 0\\\bottomrule
+\end{tabular}\end{center}
+Bit 3 may now change again. Bit 1 must wait two cycles and bit 6 one.
+
+\textbf{Two refinements}
+\begin{itemize}
+\item \textbf{Aspiration:} if a tabu move leads to a node better than bestSeen, allow it. \src{E38}
+\item \textbf{Frequency:} count how often each bit has changed in an array $F$, and use $\text{eval}(node_i)\gets\text{eval}(node_i)-F_i$ when maximising. Rarely changed bits become more attractive, which drives the search into new areas. \src{E39, T 19:15}
+\end{itemize}
+
+\subsection{A complete landscape you can draw}
+The slides use a four-variable formula with $h$ = number of satisfied clauses \src{E40--E44}:
+\[F=(a\lor\lnot b)\land(\lnot a\lor b\lor c)\land(\lnot c\lor d)\land(d)\land(\lnot a\lor b\lor d)\land(\lnot a\lor\lnot d)\]
+\begin{center}
+\begin{tikzpicture}[x=2.3cm,y=1.05cm]
+\foreach \c [count=\j from 0] in {00,01,11,10} \node[font=\small] at (\j,0.75){$cd=\c$};
+\foreach \r [count=\i from 0] in {00,01,11,10} \node[font=\small] at (-0.95,-\i){$ab=\r$};
+\tikzset{k/.style={draw=black!55,minimum width=1.9cm,minimum height=0.78cm,font=\small,fill=white},gm/.style={k,draw=goalc,very thick,fill=goalc!14},lm/.style={k,draw=warnc,very thick,fill=warnc!12}}
+\node[k] at (0,0){0000: 5};\node[gm] (g1) at (1,0){0001: \textbf{6}};\node[gm] at (2,0){0011: \textbf{6}};\node[k] at (3,0){0010: 4};
+\node[k] at (0,-1){0100: 4};\node[k] (t2) at (1,-1){0101: 5};\node[k] at (2,-1){0111: 5};\node[k] at (3,-1){0110: 3};
+\node[lm] (t0) at (0,-2){1100: \textbf{5}};\node[lm] (t1) at (1,-2){1101: \textbf{5}};\node[lm] at (2,-2){1111: \textbf{5}};\node[k] at (3,-2){1110: 4};
+\node[k] at (0,-3){1000: 3};\node[k] at (1,-3){1001: 4};\node[k] at (2,-3){1011: 5};\node[k] at (3,-3){1010: 3};
+\draw[-Latex,very thick,ink] (t0)--(t1);\draw[-Latex,very thick,ink] (t1)--(t2);\draw[-Latex,very thick,ink] (t2)--(g1);
+\end{tikzpicture}
+\end{center}
+\added{} I have redrawn the slide as a grid. Neighbours share an edge, and each row and column also wraps round from one end to the other. Green cells are the two global maxima. Orange cells are the three local maxima, 1100, 1101 and 1111. Arrows show the tabu run below.
+
+\needspace{9\baselineskip}
+\textbf{Tabu search from the local maximum 1100, with $tt=2$.} Ties go to the lowest-numbered bit \added.
+\begin{center}\small
+\begin{tabular}{@{}cllll@{}}\toprule
+\textbf{Move} & \textbf{Values if bits 1, 2, 3, 4 flip} & \textbf{Flip} & \textbf{Reach} & $M$\\\midrule
+1 & 4, 3, 4, \textbf{5} & bit 4 & 1101 (5) & 0 0 0 2\\
+2 & \textbf{5}, 4, 5, (5 tabu) & bit 1 & 0101 (5) & 2 0 0 1\\
+3 & (5 tabu), \textbf{6}, 5, (4 tabu) & bit 2 & 0001 (6) & 1 2 0 0\\\bottomrule
+\end{tabular}\end{center}
+At move 2, bits 1 and 3 tie, so the search could also go to 1111, and from there reach 0011. The slide counts three routes along the ridges in all. \src{E44, T 25:37}
+
+\textbf{Where hill climbing succeeds.} From 0000, 0010, 0101, 0110, 0111, 1001, 1010 and 1011 it always reaches a solution. From 0100 and 1000 there is a tie, so it depends on which best neighbour is taken. \src{E45}
+
+\subsection{Seeing Best Neighbour oscillate \texorpdfstring{\added}{[Added]}}
+On the formula above, plain Best Neighbour can also escape, because the ridges are level. This formula shows the flaw clearly:
+\[(b\lor d)\land(a\lor c)\land(\lnot b\lor\lnot d)\land(\lnot c)\land(\lnot a\lor\lnot d)\land(c\lor\lnot d)\]
+Start at the local maximum 0011 (value 5). The only solution is 1100.
+\begin{itemize}
+\item \textbf{Best Neighbour:} 0011 (5), 1011 (4), 0011 (5), 1011 (4), and so on for ever.
+\item \textbf{Tabu, $tt=2$:} 0011 (5), 1011 (4), 1001 (4), 1000 (5), 1100 (\textbf{6}). Solved in 4 moves.
+\end{itemize}
+In the Week 3 app, choose ``SAT landscape'' and then ``Load the oscillation example'' to watch both.
+
+\needspace{26\baselineskip}
+\subsection{Python version \texorpdfstring{\added}{[Added]}}
+\begin{lstlisting}
+def tabu_search(start, h, best_possible, tt=2, max_moves=100):
+    """Maximise h over bit strings, flipping one bit at a time."""
+    current = best_seen = start
+    memory = [0] * len(start)
+    for _ in range(max_moves):
+        if h(best_seen) == best_possible:
+            break
+        options = []
+        for i, bit in enumerate(current):
+            node = current[:i] + ("1" if bit == "0" else "0") + current[i+1:]
+            if memory[i] == 0 or h(node) > h(best_seen):     # aspiration
+                options.append((h(node), -i, node))
+        if not options:
+            break
+        _, minus_i, current = max(options)                   # ties: lowest bit
+        memory = [max(0, m - 1) for m in memory]
+        memory[-minus_i] = tt
+        if h(current) > h(best_seen):
+            best_seen = current
+    return best_seen
+\end{lstlisting}
+
+\subsection{Points stressed and common mistakes}
+\begin{itemize}
+\item Beam width, tenure and neighbourhood are \textbf{design choices}, usually settled by experiment. \src{T 28:42}
+\item In a configuration problem no start node is special. That leads to the next idea, starting from several random places: \textbf{iterated hill climbing}, in Week 4. \src{E45, T 28:42}
+\item \added{} In tabu search, the \emph{bit} is banned, not the node.
+\item \added{} Return bestSeen, not the node where you happened to stop.
+\item \added{} Do not decrement the counter of the bit you have just set to $tt$.
+\end{itemize}
+\begin{warn}{Where the slides and transcript slip}
+\begin{itemize}
+\item \textbf{E31:} it says $N_{1-n}$ has $2^n$ neighbours. A node is not its own neighbour, so it is $2^n-1$.
+\item \textbf{E36:} it says $M$ records ``how many moves ago a bit was changed''. The example on E37 shows it holds the number of turns \emph{still to wait}.
+\item \textbf{T 28:42:} the transcript says all nodes except the local maxima lead to a solution. From 1110, both best neighbours are local maxima, so hill climbing always fails there. Slide E45 correctly leaves 1110 unmarked.
+\end{itemize}
+\end{warn}
+
+\newpage
+\section{Week 3: comparing the algorithms}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{1.75cm}YYYY@{}}\toprule
+& \textbf{Moves to} & \textbf{Memory} & \textbf{Escapes local optima?} & \textbf{Use it when}\\\midrule
+Best First & lowest $h$ anywhere on OPEN & OPEN and CLOSED; can be exponential & \textbf{Yes}: complete on finite spaces & you need a path and have memory to spare\\
+Hill climbing & best neighbour, only if better & constant & No & $h$ is well behaved, or speed matters most\\
+Beam search & best $b$ at each level & $b$ nodes & Sometimes & a little extra memory is affordable\\
+VND & best neighbour; denser moves when stuck & constant, but more neighbours to check & Often & you can define several neighbourhoods\\
+Best Neighbour & best neighbour, always & current and bestSeen & Leaves, then returns & only as a step towards tabu\\
+Tabu search & best \emph{allowed} neighbour & plus $M$ (and $F$) & \textbf{Usually}; no guarantee & solution space problems such as SAT and TSP\\\bottomrule
+\end{tabularx}\end{center}
+The last two columns are partly \added.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYY@{}}\toprule
+& \textbf{Constructive (synthesis)} & \textbf{Perturbative}\\\midrule
+A node is & a partial solution & a complete candidate\\
+SAT, N-queens & assign one variable or queen at a time & flip bits; permute the list\\
+TSP & nearest neighbour, greedy, savings & city exchange, edge exchange\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 3: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{Heuristic.} $h(N)$ estimates the distance to the goal; $h(\text{goal})=0$. Static: computed from the state alone.
+
+\textbf{The one-line change}\quad Best First: OPEN $\gets\text{sort}_h(\text{newPairs \texttt{++} tail OPEN})$
+
+\textbf{Eight-puzzle.} Hamming = tiles out of place. Manhattan = sum of rows and columns each tile must travel. Ignore the blank.
+
+\textbf{Hill climbing.} Move to the best neighbour only if \emph{strictly} better. Constant space, linear time, not complete. Stops at local optima and on plateaus.
+
+\textbf{Blocks world.} $h_1$: $\pm1$ per block. $h_2$: $\pm n$ for a correct or wrong pile of $n$. $h_2$ sees the whole pile, so hill climbing works.
+
+\textbf{Solution space.} Node = candidate; no path needed; \MoveGen{} = neighbourhood function.
+
+\textbf{Counting}
+\begin{center}
+\begin{tabular}{@{}ll@{\qquad}ll@{}}\toprule
+SAT candidates & $2^N$ & $N_i$ neighbours & $\binom Ni$\\
+TSP permutations & $N!$ & Different tours & $(N-1)!/2$\\
+2-city or 2-edge choices & $\binom n2$ & 3-edge choices & $\binom n3$, 4 ways each\\\bottomrule
+\end{tabular}\end{center}
+\textbf{TSP construction.} Nearest neighbour: go to the closest. Greedy: shortest legal edge. Savings: $n-1$ loops, $n-2$ merges, save $d(b,i)+d(b,j)-d(i,j)$.
+
+\textbf{Escaping local optima}
+\begin{itemize}
+\item \textbf{Beam:} keep the best $b$ at each level.
+\item \textbf{VND:} sparse neighbourhood first, denser when stuck. $N_{1-n}$ is brute force.
+\item \textbf{Best Neighbour:} always move; falls straight back.
+\item \textbf{Tabu:} best allowed move. On each move, reduce every counter by 1, then set the flipped bit's counter to $tt$. Aspiration: allow a tabu move that beats bestSeen. Frequency: subtract $F_i$.
+\end{itemize}
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item moving to an equal neighbour in hill climbing;
+\item forgetting whether the problem maximises or minimises;
+\item adding path cost to $h$ in Best First Search;
+\item returning the last node instead of bestSeen in tabu search.
+\end{itemize}
+\textbf{Exploitation} follows the gradient. \textbf{Exploration} leaves it. Good search needs both.
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=6pt]
+\item \textbf{(Easy)} The Eight-puzzle goal is 1 to 8 in reading order with the gap last. Find the Hamming and Manhattan distances of the state with rows \texttt{8 1 3}, \texttt{4 \_ 2}, \texttt{7 6 5}.
+\item \textbf{(Easy)} Constructive or perturbative? (a) savings heuristic; (b) 2-edge exchange; (c) flipping a bit in SAT; (d) nearest neighbour; (e) swapping two queens' columns.
+\item \textbf{(Easy)} (a) How many neighbours does a 10-variable SAT candidate have under $N_1$, $N_2$ and $N_{12}$? (b) How many different tours do 6 cities have?
+\item \textbf{(Medium)} Run Best First Search on this graph, breaking ties in favour of newer nodes. Give the path. Is it the shortest?
+\begin{center}\small\begin{tabular}{@{}llll@{}}
+S (8) $\to$ A, B, C & A (5) $\to$ S, E & B (4) $\to$ S, D & C (6) $\to$ S, G\\
+D (3) $\to$ B & E (4) $\to$ A, F, G & F (2) $\to$ E & G (0) $\to$ C, E\end{tabular}\end{center}
+\item \textbf{(Medium)} Run hill climbing on the same graph. Where does it stop, and why?
+\item \textbf{(Medium)} Tabu search with $tt=2$ starts at 10110 and flips bits 2, 5 and 1 in that order. Give the candidate and $M$ after each move. Which bits may be flipped next?
+\item \textbf{(Exam)} Let $F=(a\lor\lnot c)\land(a\lor\lnot b)\land(\lnot a\lor c)\land(\lnot a\lor b)\land(a)$, with $h$ = clauses satisfied and neighbourhood $N_1$. (a) Give $h$ for all 8 assignments. (b) Find the global maximum and every local maximum. (c) From the local maximum, what is the smallest $i$ for which $N_i$ contains a better node?
+\item \textbf{(Exam)} Blocks world. Start: C is on A; A and B are on the table. Goal: A on B, B on C, C on the table. Using the lecture's $h_2$, run hill climbing and show the value of every move at each step. Then show that with $h_1$ hill climbing can get stuck.
+\item \textbf{(Exam)} Six cities have these distances. (a) Find the nearest neighbour tour from A and its cost. (b) Find one 2-edge exchange that shortens it, and give the new cost.
+\begin{center}\small\begin{tabular}{@{}c|ccccc@{}}
+&B&C&D&E&F\\\hline A&3.2&2.2&2.8&8.5&8.2\\B&&5.4&5.1&7.0&8.6\\C&&&3.0&10.3&9.0\\D&&&&7.8&6.0\\E&&&&&5.0\end{tabular}\end{center}
+\item \textbf{(Exam)} True or false? Give a reason. (a) If $h(N)=0$ for every node, Best First Search as written on the slide behaves like DFS. (b) Best First Search with CLOSED is complete on finite graphs. (c) Hill climbing with $N_{1-n}$ always finds the global optimum, so it is the best choice for SAT. (d) Best Neighbour will leave any local maximum for good if it runs long enough.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all traces and values by running code.
+
+\textbf{1.} Tiles 3, 4 and 7 are in place, so \textbf{Hamming = 5}. Manhattan: tile 1 needs 1, tile 2 needs 2, tile 5 needs 2, tile 6 needs 2 and tile 8 needs 3. \textbf{Manhattan = 10}.
+
+\textbf{2.} (a) and (d) are constructive. (b), (c) and (e) are perturbative.
+
+\textbf{3.} (a) $N_1$: 10. $N_2$: $\binom{10}2=45$. $N_{12}$: 55. (b) $5!/2=60$.
+
+\textbf{4. Best First Search}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}cclYl@{}}\toprule
+\textbf{Step} & \textbf{Picked} & \textbf{New} & \textbf{OPEN after}, with $h$ (head first) & \textbf{CLOSED} (newest first)\\\midrule
+0 & -- & -- & S 8 & empty\\
+1 & S & A, B, C & B 4, A 5, C 6 & S\\
+2 & B & D & D 3, A 5, C 6 & B S\\
+3 & D & none & A 5, C 6 & D B S\\
+4 & A & E & E 4, C 6 & A D B S\\
+5 & E & F, G & G 0, F 2, C 6 & E A D B S\\
+6 & G & \multicolumn{3}{l}{\textbf{goal}: path S, A, E, G}\\
+\bottomrule\end{tabularx}\end{center}
+Path: $S,A,E,G$, with 3 moves. It is \textbf{not} the shortest: $S,C,G$ has 2 moves. The search never tried C, because its $h$ of 6 looked worse.
+
+\textbf{5.} From S (8) the best neighbour is B (4), so move. From B the best is D (3), so move. D's only neighbour is B (4), which is not better, so it \textbf{stops at D}, a local minimum. Best First Search passed through D too, but could return to A.
+
+\textbf{6.}
+\begin{center}\small\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Flip} & \textbf{Candidate} & $M$\\\midrule
+start & 10110 & 0 0 0 0 0\\bit 2 & 11110 & 0 2 0 0 0\\bit 5 & 11111 & 0 1 0 0 2\\bit 1 & 01111 & 2 0 0 0 1\\\bottomrule\end{tabular}\end{center}
+Bits \textbf{2, 3 and 4} may be flipped next, plus any tabu bit that satisfies the aspiration criterion.
+
+\textbf{7.} (a)
+\begin{center}\small\begin{tabular}{@{}lcccccccc@{}}\toprule
+$abc$ & 000 & 001 & 010 & 011 & 100 & 101 & 110 & 111\\\midrule
+$h$ & 4 & 3 & 3 & 2 & 3 & 4 & 4 & \textbf{5}\\\bottomrule\end{tabular}\end{center}
+(b) The global maximum is \textbf{111}. The only local maximum is \textbf{000}: its neighbours all score 3. The nodes 101 and 110 also score 4 but are next to 111.
+
+(c) Under $N_2$, 000 reaches 011 (2), 101 (4) and 110 (4), none of them better. Under $N_3$ it reaches 111 (5). So $i=\mathbf{3}$. VND would solve this, but for 3 variables that is nearly brute force.
+
+\needspace{9\baselineskip}
+\textbf{8. With $h_2$.} A block on the table scores $\pm1$, the next one up $\pm2$, and so on. Start: $-1_A-2_C-1_B=-4$. The goal is 6.
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}clY@{}}\toprule
+\textbf{Step} & \textbf{At} & \textbf{Moves and values}\\\midrule
+1 & $-4$ & \textbf{C to table: $-1$}; C onto B: $-4$; B onto C: $-6$\\
+2 & $-1$ & \textbf{B onto C: 2}; A onto B, A onto C, B onto A: $-2$ each; C onto A, C onto B: $-4$ each\\
+3 & 2 & \textbf{A onto B: 6} (goal); B to table: $-1$; B onto A: $-2$\\\bottomrule\end{tabularx}\end{center}
+\textbf{With $h_1$.} The start scores $-3$. ``C to table'' and ``B onto C'' both score $-1$. If the tie goes to B onto C, the pile is B on C on A. The only move is B to the table, which scores $-3$, so hill climbing \textbf{stops at $-1$}, a local maximum. $h_1$ rewards B for being on C even though C is in the wrong place.
+
+\textbf{9.} (a) A to C (2.2), D (3.0), B (5.1), E (7.0), F (5.0), back to A (8.2). The tour is A, C, D, B, E, F and costs about \textbf{30.6}.
+
+(b) Remove DB (5.1) and FA (8.2). Add DF (6.0) and BA (3.2). The new tour A, C, D, F, E, B costs about \textbf{26.4}, which is optimal.
+
+\textbf{10.} (a) \textbf{True}, given a stable sort. All values are equal, so the sort leaves newPairs \texttt{++} tail OPEN unchanged, and that is DFS.
+
+(b) \textbf{True.} Nothing is discarded, and each node is added at most once, so every reachable node is eventually inspected.
+
+(c) \textbf{False.} The first half is right: every other node is a neighbour, so the best is found in one step. But that step inspects $2^n-1$ nodes, which is brute force.
+
+(d) \textbf{False.} It can step down and come straight back for ever, as in the 0011 and 1011 example in Section 5.
+
+\end{document}

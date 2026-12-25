@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Arc consistency stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:400px;max-width:900px;margin:auto}.scroll.tall{max-height:380px;overflow:auto}
+</style></head><body><main>
+<h1>Arc consistency stepper</h1>
+<div class="bar"><label>Algorithm<select id="alg"><option value="3">AC-3, with a queue</option><option value="1">AC-1, repeated cycles</option></select></label>
+<label>Example<select id="ex"></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="cyc">Next deletion</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))">
+<section class="panel"><h2>Matching diagram</h2><div class="scroll"><svg id="pic" role="img" aria-label="Matching diagram"></svg></div><p class="mute">A line joins two values that are allowed together. Brick lines: the constraint being checked. Crossed out: deleted.</p></section>
+<section class="panel"><h2 id="oh"></h2><div id="open" class="list"></div><h2>Domains</h2><table id="dom" class="gap"></table><h2>Trace</h2><div class="scroll tall"><table id="trace"></table></div></section></div>
+<section class="panel gap"><h2>AC-1 and AC-3 on this network</h2><div class="scroll"><table id="cmp"></table></div><p id="sol" style="margin-top:10px"></p></section>
+<section class="panel edit"><h2 style="margin:0">Edit the network</h2>
+<label>One line for each variable, such as x: 1 2 3. Then one line for each constraint, with its allowed pairs, such as x y: 1-2 1-3 2-3. You can write != or = or &lt; in place of the pairs. Constraints are checked in the order written. To place a variable in the picture, add a position in percent, such as x @ 50 20: 1 2 3.<textarea id="src" spellcheck="false" style="min-height:230px"></textarea></label><button id="apply">Use this network</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+function parse(t){const D={},at={},E=[],R={};
+  t.split('\n').forEach((l,i)=>{l=l.trim();if(!l)return;const bad=m=>{throw Error(`Line ${i+1}: ${m}`)};let m;
+    if(m=l.match(/^(\w+)\s*(?:@\s*([\d.]+)\s+([\d.]+)\s*)?:\s*(.*)$/)){const v=m[4].split(/[\s,]+/).filter(Boolean);if(!v.length)bad('give at least one value');if(D[m[1]])bad(`${m[1]} is defined twice`);if(new Set(v).size<v.length)bad('a value is repeated');D[m[1]]=v;if(m[2])at[m[1]]=[+m[2],+m[3]]}
+    else if(m=l.match(/^(\w+)\s+(\w+)\s*:\s*(.+)$/)){const [,x,y,c]=m;if(!D[x]||!D[y])bad('define both variables above the constraint');if(x==y)bad('a constraint needs two different variables');if(R[x+' '+y]||R[y+' '+x])bad('this pair already has a constraint');
+      const op={'!=':(a,b)=>a!=b,'=':(a,b)=>a==b,'<':(a,b)=>+a<+b}[c.trim()];let P;
+      if(op)P=D[x].flatMap(a=>D[y].filter(b=>op(a,b)).map(b=>[a,b]));
+      else P=c.trim().split(/[\s,]+/).map(w=>{for(let k=1;k<w.length;k++)if(w[k]=='-'&&D[x].includes(w.slice(0,k))&&D[y].includes(w.slice(k+1)))return [w.slice(0,k),w.slice(k+1)];bad(`“${w}” is not a pair of values from ${x} and ${y}`)});
+      E.push([x,y]);R[x+' '+y]=P;R[y+' '+x]=P.map(p=>[p[1],p[0]])}
+    else bad(`cannot read “${l}”`)});
+  if(Object.keys(D).length<2||!E.length)throw Error('Give at least two variables and one constraint');return {D,at,E,R}}
+const arcsOf=n=>n.E.flatMap(([x,y])=>[[x,y],[y,x]]),copy=D=>Object.fromEntries(Object.entries(D).map(([k,v])=>[k,[...v]]));
+function revise(n,D,x,y){const gone=D[x].filter(a=>!n.R[x+' '+y].some(p=>p[0]==a&&D[y].includes(p[1])));D[x]=D[x].filter(a=>!gone.includes(a));return gone}
+const say=(x,y,g,D)=>`Revise((${x}), ${y}): `+(g.length?`${g.join(', ')} ${g.length>1?'have':'has'} no partner left in ${y}, so delete ${g.length>1?'them':'it'} from ${x}.${D[x].length?'':` The domain of ${x} is now empty, so there is no solution.`}`:`every value of ${x} has a partner in ${y}. No change.`);
+function ac1(n){const D=copy(n.D),A=arcsOf(n),steps=[{D:copy(D),msg:`AC-1 starts. Each cycle calls Revise on all ${A.length} arcs. It repeats while anything changes.`,q:A}];let c=0,calls=0,ch;
+  do{ch=false;c++;A.forEach(([x,y],i)=>{const g=revise(n,D,x,y);calls++;ch=ch||g.length>0;const last=i==A.length-1;steps.push({x,y,gone:g,D:copy(D),q:A.slice(i+1),c,msg:`Cycle ${c}. `+say(x,y,g,D)+(last?(ch?' Something changed in this cycle, so run another.':' Nothing changed in this cycle, so stop.'):'')})})}while(ch);
+  return {steps,D,calls,cycles:c}}
+function ac3(n){const D=copy(n.D),A=arcsOf(n),steps=[];let Q=[...A],calls=0;steps.push({D:copy(D),q:[...Q],msg:'AC-3 starts. Put every arc on the queue, in both directions.'});
+  while(Q.length){const [p,t]=Q.shift(),g=revise(n,D,p,t);calls++;const add=g.length?A.filter(([r,q])=>q==p&&r!=t):[];Q.push(...add);
+    steps.push({x:p,y:t,gone:g,D:copy(D),q:[...Q],add,msg:say(p,t,g,D)+(g.length?(add.length?` ${p} changed, so add ${add.map(a=>`(${a})`).join(', ')} to the queue.`:` ${p} has no other neighbours to recheck.`):'')+(Q.length?'':' The queue is empty, so stop.')})}
+  return {steps,D,calls}}
+function count(n,cap=300000){const V=Object.keys(n.D);let k=0,w=0,first=null;const A={};(function f(i){if(w++>cap)return;if(i==V.length){k++;first=first||{...A};return}const x=V[i];for(const a of n.D[x]){if(V.slice(0,i).every(y=>!n.R[x+' '+y]||n.R[x+' '+y].some(p=>p[0]==a&&p[1]==A[y]))){A[x]=a;f(i+1)}}})(0);return w>cap?null:{k,first}}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const EX=[{n:'The exercise, slide 64',t:'x @ 45 62: 1 2 3 4\ny @ 80 12: A B C D\nz @ 18 12: a b c d\nw @ 45 92: 5 6 7 8\nx y: 1-B 2-C 3-D 4-D\ny z: A-a D-a B-c C-b\nx z: 1-d 2-c 3-b 4-a\nx w: 1-6 2-7 3-8 4-5'},
+{n:'One cycle is not enough, slide 51',t:'x @ 20 12: 1 2 3 4\ny @ 72 36: 1 2 3 4\nz @ 25 62: 1 2 3 4\nw @ 72 88: 1 2 3 4\nx y: 1-2 2-4 4-2 4-3\ny z: 2-1 3-2 4-4\nz w: 2-2 3-2'},
+{n:'Small map, slide 56',t:'A @ 18 55: b g\nB @ 35 12: r b g\nC @ 82 25: b\nD @ 62 60: g b r\nE @ 40 92: r\nA B: !=\nB C: !=\nB D: !=\nC D: !=\nD E: !='},
+{n:'Large map, slide 45',t:'G @ 80 12: w r b\nD @ 82 90: g b m\nB @ 50 45: b g\nF @ 84 52: r w\nE @ 32 10: g r w\nA @ 14 50: r b\nC @ 34 88: r b\nG E: !=\nG F: !=\nD F: !=\nD C: !=\nB E: !=\nB A: !=\nB C: !=\nF C: !=\nE A: !=\nA C: !='},
+{n:'Logic: P, P→Q, Q→R, R→S, slide 61',t:'P @ 15 20: T\nQ @ 40 45: T F\nR @ 62 70: T F\nS @ 85 95: T F\nP Q: T-T\nQ R: T-T F-T F-F\nR S: T-T F-T F-F'}];
+let st={ex:0,src:EX[0].t,i:0},n,run,timer=0;
+function load(){n=parse(st.src);run=$('alg').value=='1'?ac1(n):ac3(n)}
+function draw(s){const V=Object.keys(n.D),W=620,H=520,cw=Math.min(40,300/Math.max(...V.map(v=>n.D[v].length))),pos={};
+  V.forEach((v,i)=>{const w=n.D[v].length*cw+16,a=-Math.PI/2+2*Math.PI*i/V.length,p=n.at[v]?[n.at[v][0]*W/100,n.at[v][1]*H/100]:[W/2+Math.cos(a)*200,H/2+Math.sin(a)*200];pos[v]=[Math.max(w/2+26,Math.min(W-w/2-4,p[0])),Math.max(26,Math.min(H-26,p[1])),w]});
+  const P=(v,a)=>[pos[v][0]-pos[v][2]/2+8+cw*(n.D[v].indexOf(a)+.5),pos[v][1]];let o='',hot='',b='';const live=(v,a)=>s.D[v].includes(a),was=(v,a)=>live(v,a)||(v==s.x&&s.gone?.includes(a));
+  for(const v of V){const [x,y,w]=pos[v],c=v==s.x||v==s.y;b+=`<rect x="${x-w/2}" y="${y-22}" width="${w}" height="44" rx="22" fill="${C('panel')}" stroke="${C(c?'hot':'line')}" stroke-width="${c?3:2}"/><text x="${x-w/2-14}" y="${y}" style="font-size:16px" fill="${C(c?'hot':'ink')}">${esc(v)}</text>`}
+  for(const [x,y] of n.E)for(const [p,q] of n.R[x+' '+y]){const [x1,y1]=P(x,p),[x2,y2]=P(y,q),cur=(x==s.x&&y==s.y)||(x==s.y&&y==s.x),ok=was(x,p)&&was(y,q),flat=Math.abs(y1-y2)<70,up=(y1+y2)/2>H*.6?-1:1,dy=y2>y1?14:-14,d=flat?`M${x1} ${y1+14*up}Q${(x1+x2)/2} ${(up>0?Math.max(y1,y2):Math.min(y1,y2))+up*(30+Math.abs(x2-x1)*.22)} ${x2} ${y2+14*up}`:`M${x1} ${y1+dy}L${x2} ${y2-dy}`;
+    const t=`<path fill="none" d="${d}" stroke="${C(cur&&ok?'hot':ok?'mute':'line')}" stroke-width="${cur&&ok?3.5:1.6}" ${ok?'':'stroke-dasharray="3 5"'}/>`;if(cur)hot+=t;else o+=t}
+  let c='';for(const v of V)for(const a of n.D[v]){const [x,y]=P(v,a),now=v==s.x&&s.gone?.includes(a),dead=!live(v,a);c+=`<circle cx="${x}" cy="${y}" r="14" fill="${C(now?'hot':dead?'panel':'ink')}" stroke="${C(now?'hot':dead?'line':'ink')}" stroke-width="1.5"/><text x="${x}" y="${y}" fill="${C(now?'onhot':dead?'mute':'bg')}" style="font-size:13px">${esc(a)}</text>`+(dead?`<path d="M${x-10} ${y+10}L${x+10} ${y-10}" stroke="${C(now?'onhot':'hot')}" stroke-width="2.5"/>`:'')}
+  $('pic').setAttribute('viewBox',`0 0 ${W} ${H}`);$('pic').innerHTML=b+o+hot+c}
+const arc=a=>`(${esc(a[0])}, ${esc(a[1])})`;
+function show(){const s=run.steps[st.i],L=run.steps.length-1,A3=$('alg').value=='3';$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;draw(s);
+  $('oh').textContent=A3?`Queue, head first: ${s.q.length}`:`Still to call in ${s.c?'cycle '+s.c:'cycle 1'}: ${s.q.length}`;$('open').innerHTML=s.q.map(a=>`<b>${arc(a)}</b>`).join('')||'<span class="mute">empty</span>';
+  $('dom').innerHTML=Object.keys(n.D).map(v=>`<tr class="${v==s.x?'now':''}"><td><b>${esc(v)}</b></td><td>${s.D[v].map(esc).join(', ')||'empty'}</td></tr>`).join('');
+  $('trace').innerHTML=`<tr><th>Call</th><th>Revise</th><th>Deleted</th><th>${A3?'Added to queue':'Cycle'}</th></tr>`+run.steps.slice(1,st.i+1).map((q,j)=>`<tr class="${j+1==st.i?'now':''}"><td>${j+1}</td><td>((${esc(q.x)}), ${esc(q.y)})</td><td>${q.gone.map(esc).join(', ')||'–'}</td><td>${A3?q.add.map(arc).join(' ')||'–':q.c}</td></tr>`).reverse().join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){const a=ac1(n),b=ac3(n),v=$('alg').value,f=D=>Object.entries(D).map(([k,x])=>`${esc(k)}: ${x.map(esc).join(' ')||'empty'}`).join(' &nbsp; '),k=count(n);
+  $('cmp').innerHTML=`<tr><th>Algorithm</th><th>Calls to Revise</th><th>Final domains</th></tr><tr class="${v=='1'?'now':''}"><td><b>AC-1</b>, ${a.cycles} ${a.cycles>1?'cycles':'cycle'}</td><td>${a.calls}</td><td>${f(a.D)}</td></tr><tr class="${v=='3'?'now':''}"><td><b>AC-3</b></td><td>${b.calls}</td><td>${f(b.D)}</td></tr>`;
+  const one=Object.values(b.D).every(x=>x.length==1);$('sol').textContent=!k?'This network is too large to count its solutions here.':k.k==0?'The network has no solution.':`The network has ${k.k} ${k.k>1?'solutions':'solution'}. `+(one?'Arc consistency alone has found it.':`One is ${Object.entries(k.first).map(([x,y])=>`${x} = ${y}`).join(', ')}. Search is still needed to choose among the values left.`)}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();compare();$('ex').value=st.ex;$('src').value=st.src;show()}
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own network</option>';
+$('alg').onchange=redo;$('cyc').onclick=()=>{halt();const k=run.steps.findIndex((q,j)=>j>st.i&&q.gone?.length);go(k<0?1e9:k)};
+$('ex').onchange=e=>{Object.assign(st,{ex:+e.target.value,src:EX[e.target.value].t});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1700);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(1|3)(\d)-(\d+)$/);if(hm){$('alg').value=hm[1];Object.assign(st,{ex:+hm[2],src:EX[hm[2]].t})}redo();go(hm?+hm[3]:0);
+}
+</script></body></html>

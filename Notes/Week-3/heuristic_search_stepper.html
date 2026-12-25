@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Heuristic search stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}[hidden]{display:none!important}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true],button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:78px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;margin-bottom:12px}@media(max-width:680px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 14px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#l2 b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:150px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+</style></head><body><main>
+<h1>Heuristic search stepper</h1>
+<div class="bar"><span class="bar" style="margin:0" id="modes"><button data-m="map">Route map</button><button data-m="sat">SAT landscape</button></span>
+<label>Algorithm<select id="alg"></select></label>
+<label id="lh">Heuristic<select id="heur"><option value="manhattan">Manhattan</option><option value="euclid">Euclidean</option></select></label>
+<label id="lt">Tabu tenure<select id="tt"><option>1</option><option selected>2</option><option>3</option></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<div class="two">
+<section class="panel"><h2 id="pt"></h2><svg id="pic" role="img" aria-label="Search picture"></svg><p class="mute" id="key"></p></section>
+<section class="panel"><h2 id="t1"></h2><div id="l1" class="list"></div><h2 id="t2"></h2><div id="l2" class="list"></div><h2>Trace</h2><div class="scroll"><table id="trace"></table></div></section>
+</div>
+<section class="panel gap"><h2>Algorithms compared from this start</h2><div class="scroll"><table id="cmp"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the example</h2>
+<label id="ls"><span id="lsrc"></span><textarea id="src" spellcheck="false"></textarea></label>
+<label>Start<input id="start"></label><label id="lg">Goal<input id="goal"></label>
+<div class="bar" style="margin:0"><button id="apply">Use this</button><button id="orig">Restore the lecture example</button><button id="osc">Load the oscillation example</button></div><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+// Best First Search: OPEN <- sort_h(newPairs ++ tail OPEN). The sort is stable, so on a tie the newer node comes first.
+function bestFirst(g,h,start,goal){
+  let open=[[start,null]],closed=[];const steps=[{cur:null,open,closed,msg:`Put (${start}, null) on OPEN. h(${start}) = ${h[start]}.`}];
+  while(open.length){
+    const n=open[0],rest=open.slice(1);
+    if(n[0]==goal){const par=Object.fromEntries(closed),p=[n[0]];for(let q=n[1];q;q=par[q])p.unshift(q);
+      steps.push({cur:n[0],open,closed,path:p,msg:`Take ${n[0]} from the head of OPEN. It is the goal. Tracing the parents gives ${p.join(' → ')}, ${p.length-1} moves.`});return {steps,path:p}}
+    closed=[n,...closed];const seen=new Set([...rest,...closed].map(x=>x[0])),fresh=g[n[0]].filter(c=>!seen.has(c)).map(c=>[c,n[0]]);
+    open=[...fresh,...rest].sort((a,b)=>h[a[0]]-h[b[0]]);
+    steps.push({cur:n[0],open,closed,msg:`Take ${n[0]} (h = ${h[n[0]]}), the lowest on OPEN. Not the goal. `+(fresh.length?`Add ${fresh.map(c=>`${c[0]} (${h[c[0]]})`).join(', ')} and sort OPEN on h.`:'Nothing new to add, so this is a dead end. The next best node on OPEN takes over.')});
+  }
+  steps.push({cur:null,open,closed,msg:'OPEN is empty. There is no path to the goal.'});return {steps,path:null};
+}
+// Hill Climbing: move to the best neighbour only if it is better. sign = -1 minimises, +1 maximises.
+function hillClimb(nb,h,start,sign,isGoal){
+  let n=start,walk=[n];const steps=[{cur:n,walk,msg:`Start at ${n} with h = ${h(n)}.`}];
+  for(;;){
+    const c=nb(n);let b=c[0];for(const x of c)if(sign*(h(x)-h(b))>0)b=x;
+    if(b!==undefined&&sign*(h(b)-h(n))>0){steps.push({cur:b,walk:walk=[...walk,b],near:c,msg:`Neighbours of ${n}: ${c.map(x=>`${x} (${h(x)})`).join(', ')}. The best is ${b}, and ${h(b)} is better than ${h(n)}, so move there.`});n=b}
+    else{const ok=isGoal(n);steps.push({cur:n,walk,near:c,stop:1,msg:`Neighbours of ${n}: ${c.map(x=>`${x} (${h(x)})`).join(', ')}. None is better than ${h(n)}, so stop. `+(ok?`${n} is a goal.`:`${n} is a local optimum, not the goal.`)});return {steps,path:ok?walk:null}}
+  }
+}
+// Best Neighbour (tenure 0) and Tabu Search on bit strings, maximising. Ties go to the lowest bit.
+function tabu(h,start,top,tenure,limit=10){
+  let s=start,M=Array(s.length).fill(0),best=s,walk=[s];const steps=[{cur:s,walk,M,best,msg:`Start at ${s} with h = ${h(s)}. bestSeen = ${s}.`}];
+  if(h(s)==top){steps[0].msg+=' All clauses are satisfied.';return {steps,path:walk}}
+  for(let k=0;k<limit;k++){
+    const c=[...s].map((b,i)=>{const t=s.slice(0,i)+(1-b)+s.slice(i+1);return {i,t,v:h(t),free:M[i]==0,asp:M[i]>0&&h(t)>h(best)}}),al=c.filter(x=>x.free||x.asp);
+    if(!al.length){steps.push({cur:s,walk,M,best,near:c.map(x=>x.t),stop:1,msg:'Every move is tabu, so the search cannot continue.'});break}
+    let b=al[0];for(const x of al)if(x.v>b.v)b=x;const was=s;
+    s=b.t;M=M.map(m=>Math.max(0,m-1));if(tenure)M[b.i]=tenure;walk=[...walk,s];const nw=h(s)>h(best);if(nw)best=s;const done=h(s)==top;
+    steps.push({cur:s,walk,M,best,near:c.map(x=>x.t),stop:done||k==limit-1,msg:`From ${was}: ${c.map(x=>`bit ${x.i+1} → ${x.v}${x.free?'':x.asp?' (tabu, allowed by aspiration)':' (tabu)'}`).join(', ')}. Flip bit ${b.i+1} and move to ${s} (h = ${h(s)}). `+(done?'All clauses are satisfied.':nw?'This is the new bestSeen.':`bestSeen stays ${best}.`)+(!done&&k==limit-1?` Stopped after ${limit} moves.`:'')});
+    if(done)return {steps,path:walk};
+  }
+  return {steps,path:null};
+}
+function parseMap(t){const xy={},g={};for(const [i,l] of t.split('\n').entries()){if(!l.trim())continue;const m=l.match(/^\s*(\w{1,3})\s+(-?[\d.]+)\s+(-?[\d.]+)\s*:?(.*)$/);if(!m)throw Error(`Line ${i+1} should look like S 8 6: A B C`);xy[m[1]]=[+m[2],+m[3]];g[m[1]]=m[4].split(/[\s,]+/).filter(Boolean)}
+  for(const a in g)for(const b of g[a])if(!g[b])throw Error(`${a} lists ${b}, which has no line`);return {xy,g}}
+function parseCNF(t){return t.split(/[\n&∧]+/).map(s=>s.replace(/[()]/g,'').trim()).filter(Boolean).map(c=>c.split(/\s*(?:\||∨|\s+or\s+|\s)\s*/).filter(Boolean).map(l=>{const m=l.match(/^([~¬!]?)([abcd])$/);if(!m)throw Error(`Cannot read “${l}”. Use a, b, c, d and ~`);return ['abcd'.indexOf(m[2]),!m[1]]}))}
+const satisfied=(F,s)=>F.filter(c=>c.some(([i,v])=>(s[i]=='1')==v)).length;
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const MAPT=`S 8 6: A B C
+A 6 6: S K
+B 8 5: S P
+C 6 4: S D E F
+D 4 3: C H I
+E 4 5: C J
+F 7 3: C P R
+H 3 4: D
+I 5 3: D
+J 1 5: K E L
+K 2 6: A J
+L 1 3: J M N
+M 2 2: L N R T
+N 1 1: L M G
+P 8 1: B F Q
+Q 7 0: P R
+R 5 1: Q F M T
+T 4 0: R M
+G 0 0: N`,SATT='a ∨ ~b\n~a ∨ b ∨ c\n~c ∨ d\nd\n~a ∨ b ∨ d\n~a ∨ ~d';
+const st={mode:'map',i:0,map:{alg:'best',src:MAPT,start:'S',goal:'G'},sat:{alg:'tabu',src:SATT,start:'1100',goal:''}};
+const ALG={map:{best:'Best First Search',hill:'Hill Climbing'},sat:{hill:'Hill Climbing',near:'Best Neighbour',tabu:'Tabu Search'}};
+let run,data,timer=0;
+const hOf=()=>{const o={},[gx,gy]=data.xy[st.map.goal],e=$('heur').value=='euclid';for(const k in data.xy){const [x,y]=data.xy[k];o[k]=e?+Math.hypot(x-gx,y-gy).toFixed(2):Math.abs(x-gx)+Math.abs(y-gy)}return o};
+function exec(a){const s=st[st.mode];
+  if(st.mode=='map'){const h=hOf();return a=='best'?bestFirst(data.g,h,s.start,s.goal):hillClimb(n=>data.g[n],n=>h[n],s.start,-1,n=>n==s.goal)}
+  const h=x=>satisfied(data,x),nb=x=>[...x].map((b,i)=>x.slice(0,i)+(1-b)+x.slice(i+1));
+  return a=='hill'?hillClimb(nb,h,s.start,1,x=>h(x)==data.length):tabu(h,s.start,data.length,a=='near'?0:+$('tt').value)}
+function load(){const s=st[st.mode];
+  if(st.mode=='map'){const d=parseMap(s.src);if(!d.xy[s.start]||!d.xy[s.goal])throw Error('Start and goal must be nodes on the map');data=d}
+  else{const d=parseCNF(s.src);if(!d.length)throw Error('Enter at least one clause');if(!/^[01]{4}$/.test(s.start))throw Error('Start must be 4 bits, such as 1100');data=d}
+  run=exec(s.alg)}
+function drawMap(s){const xs=Object.values(data.xy),X=xs.map(p=>p[0]),Y=xs.map(p=>p[1]),x0=Math.max(...X),y0=Math.max(...Y),W=560,w=x0-Math.min(...X)||1,v=y0-Math.min(...Y)||1,H=430,P=n=>[34+(x0-data.xy[n][0])*(W-68)/w,30+(y0-data.xy[n][1])*(H-60)/v],h=hOf();
+  const O=new Set((s.open||[]).map(x=>x[0])),K=new Set((s.closed||[]).map(x=>x[0]).concat(s.walk||[])),p=s.path||s.walk||[],on=(a,b)=>p.some((n,i)=>n==a&&p[i+1]==b||n==b&&p[i+1]==a);let o='';
+  for(const a in data.g)for(const b of data.g[a])if(a<b||!data.g[b].includes(a)){const [x,y]=P(a),[u,z]=P(b),q=on(a,b);o+=`<line x1="${x}" y1="${y}" x2="${u}" y2="${z}" stroke="${C(q?'hot':'mute')}" stroke-width="${q?6:1.5}"/>`}
+  for(const n in data.xy){const [x,y]=P(n),c=n==s.cur,k=!c&&K.has(n),G=n==st.map.goal;o+=`<circle cx="${x}" cy="${y}" r="19" fill="${C(c?'hot':k?'ink':'panel')}" stroke="${C(G?'good':c||O.has(n)?'hot':k?'ink':'line')}" stroke-width="${O.has(n)||G?4:2}"/><text x="${x}" y="${y-5}" fill="${C(c?'onhot':k?'bg':'ink')}">${esc(n)}</text><text x="${x}" y="${y+8}" style="font-size:11px" fill="${C(c?'onhot':k?'bg':'mute')}">${h[n]}</text>`}
+  $('pic').setAttribute('viewBox',`0 0 ${W} ${H}`);$('pic').innerHTML=o}
+function drawSat(s){const g=['00','01','11','10'],near=new Set(s.near||[]);let o='';const at={};
+  g.forEach((r,i)=>g.forEach((c,j)=>at[r+c]=[85+j*118,62+i*92]));
+  o+=g.map((c,j)=>`<text x="${85+j*118}" y="14" fill="${C('mute')}">cd = ${c}</text>`).join('')+g.map((r,i)=>`<text x="18" y="${62+i*92}" style="font-size:12px" fill="${C('mute')}">${r}</text>`).join('');
+  for(const k in at){const [x,y]=at[k],v=satisfied(data,k),top=v==data.length,c=k==s.cur,w=s.walk.includes(k);o+=`<g data-k="${k}" style="cursor:pointer"><rect x="${x-50}" y="${y-36}" width="100" height="72" rx="8" fill="${C(c?'hot':w?'ink':'panel')}" stroke="${C(top?'good':near.has(k)?'hot':'line')}" stroke-width="${top||near.has(k)?4:1.5}"/><text x="${x}" y="${y-11}" style="font-size:22px" fill="${C(c?'onhot':w?'bg':'ink')}">${v}</text><text x="${x}" y="${y+16}" fill="${C(c?'onhot':w?'bg':'mute')}">${k}</text></g>`}
+  const w=s.walk;for(let i=1;i<w.length;i++){const [a,b]=at[w[i-1]],[c,d]=at[w[i]];if(Math.abs(a-c)<130&&Math.abs(b-d)<100)o+=`<line x1="${a+(c-a)*.42}" y1="${b+(d-b)*.42}" x2="${a+(c-a)*.58}" y2="${b+(d-b)*.58}" stroke="${C('hot')}" stroke-width="7"/>`}
+  $('pic').setAttribute('viewBox','0 0 510 390');$('pic').innerHTML=o}
+const chips=(id,a)=>$(id).innerHTML=a.map(x=>`<b>${esc(x)}</b>`).join('')||'<span class="mute">empty</span>';
+function show(){const m=st.mode,s=run.steps[st.i],L=run.steps.length-1,a=st[m].alg;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;
+  if(m=='map'){drawMap(s);const h=hOf();$('pt').textContent='Route map, h under each name';$('key').textContent='Solid brick: current. Brick outline: on OPEN. Dark: visited. Green outline: goal.';
+    if(a=='best'){$('t1').textContent='OPEN, sorted on h (head at left)';chips('l1',s.open.map(x=>`${x[0]} ${h[x[0]]}`));$('t2').textContent='CLOSED, newest first';chips('l2',s.closed.map(x=>x[0]))}
+    else{$('t1').textContent='Current node';chips('l1',[`${s.cur} ${h[s.cur]}`]);$('t2').textContent='OPEN and CLOSED';$('l2').innerHTML='<span class="mute">Hill Climbing keeps neither.</span>'}}
+  else{drawSat(s);$('pt').textContent='Clauses satisfied by each assignment abcd';$('key').textContent='Rows are ab. Cells that share an edge differ in one bit, and so do the two ends of each row and column. Brick outline: the neighbours just compared. Green outline: solution. Select a cell to start there.';
+    $('t1').textContent=a=='tabu'?'Tabu memory M: turns until each bit is free':'Current value';chips('l1',a=='tabu'?s.M.map((x,i)=>`${'abcd'[i]} ${x}`):[`${s.cur} ${satisfied(data,s.cur)}`]);$('t2').textContent=a=='hill'?'Memory':'bestSeen';if(a=='hill')$('l2').innerHTML='<span class="mute">Hill Climbing keeps none.</span>';else chips('l2',[`${s.best} ${satisfied(data,s.best)}`])}
+  const h=m=='map'?hOf():0;
+  $('trace').innerHTML=(a=='best'?'<tr><th>Step</th><th>Picked</th><th>OPEN after</th></tr>':'<tr><th>Step</th><th>At</th><th>h</th></tr>')+run.steps.slice(0,st.i+1).map((q,j)=>`<tr class="${j==st.i?'now':''}"><td>${j}</td>`+(a=='best'?`<td>${q.cur??'start'}</td><td>${q.open.map(x=>x[0]+' '+h[x[0]]).join(', ')||'empty'}</td>`:`<td>${q.cur}${q.stop?', stop':''}</td><td>${m=='map'?h[q.cur]:satisfied(data,q.cur)}</td>`)+'</tr>').join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){const m=st.mode;$('cmp').innerHTML='<tr><th>Algorithm</th><th>Reaches the goal?</th><th>Path</th></tr>'+Object.entries(ALG[m]).map(([k,n])=>{const r=exec(k),l=r.steps.at(-1);return `<tr><td><b>${n}</b></td><td>${r.path?'yes':'no'}</td><td>${esc((r.path||(l.walk?l.walk.slice(0,7).concat(l.walk.length>7?['…']:[]):[])).join(' '))}</td></tr>`}).join('')}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function ui(){const m=st.mode,s=st[m];document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==m));
+  $('alg').innerHTML=Object.entries(ALG[m]).map(([k,n])=>`<option value="${k}">${n}</option>`).join('');$('alg').value=s.alg;$('lh').hidden=$('lg').hidden=m!='map';$('osc').hidden=m!='sat';$('lt').hidden=m!='sat'||s.alg!='tabu';
+  $('lsrc').textContent=m=='map'?'One node per line: name, x, y, then its neighbours in MoveGen order':'One clause per line, using a, b, c, d and ~ for not';$('src').value=s.src;$('start').value=s.start;$('goal').value=s.goal}
+function redo(){halt();st.i=0;load();ui();compare();show()}
+$('modes').onclick=e=>{const m=e.target.dataset.m;if(m){st.mode=m;$('err').textContent='';redo()}};$('alg').onchange=e=>{st[st.mode].alg=e.target.value;redo()};$('heur').onchange=$('tt').onchange=redo;
+$('pic').onclick=e=>{const c=e.target.closest('[data-k]');if(c){st.sat.start=c.dataset.k;redo()}};
+$('apply').onclick=()=>{const k=st.mode,old={...st[k]};Object.assign(st[k],{src:$('src').value,start:$('start').value.trim(),goal:$('goal').value.trim()});try{redo();$('err').textContent=''}catch(e){st[k]=old;load();$('err').textContent=e.message}};
+$('osc').onclick=()=>{Object.assign(st.sat,{src:'b ∨ d\na ∨ c\n~b ∨ ~d\n~c\n~a ∨ ~d\nc ∨ ~d',start:'0011',alg:'near'});$('err').textContent='';redo()};
+$('orig').onclick=()=>{const m=st.mode;Object.assign(st[m],m=='map'?{src:MAPT,start:'S',goal:'G'}:{src:SATT,start:'1100'});$('err').textContent='';redo()};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1200);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+if(location.hash=='#sat')st.mode='sat';redo();go(4);
+}
+</script></body></html>

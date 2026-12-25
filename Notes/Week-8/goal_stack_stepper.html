@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Goal stack planning stepper</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#14120f,#f3efe8);--mute:light-dark(#5b554c,#b5ada1);--line:light-dark(#c9c3b9,#474139);--hot:light-dark(#c8371e,#ff7a5c);--onhot:light-dark(#fff,#1b0e0a);--tint:light-dark(#fbe6e0,#43241c);--good:light-dark(#1b7f4b,#5fd39a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 14px}h2{font-size:17px;margin:0 0 8px}p{margin:0}
+.mute{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}button.main{background:var(--ink);color:var(--bg)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.bar label,.edit label{display:grid;font-size:14px;color:var(--mute);gap:2px}
+.panel{background:var(--panel);border-radius:8px;padding:16px}.gap{margin-bottom:12px}
+#say{background:var(--ink);color:var(--bg);border-radius:8px;padding:14px 16px;min-height:102px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;margin-bottom:12px}@media(max-width:700px){.two{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}svg text{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.list{display:flex;flex-wrap:wrap;gap:6px;min-height:36px;margin-bottom:14px}.list b{border:2px solid var(--hot);border-radius:5px;padding:2px 8px;font-size:15px}#closed b{border-color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}tr.now td{background:var(--tint)}
+.edit{display:grid;gap:10px}textarea{width:100%;min-height:210px;font-family:ui-monospace,Menlo,monospace;font-size:15px}#err{color:var(--hot);font-weight:600}
+#pic{min-width:400px;max-width:900px;margin:auto}.scroll.tall{max-height:380px;overflow:auto}
+#pic{min-width:0;max-width:560px}.st{display:grid;gap:4px}.st div{border:2px solid var(--line);border-radius:5px;padding:4px 10px;font-size:15px}.st .g{border-color:var(--ink)}.st .a{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}.st .G{border-style:dashed;border-color:var(--mute);color:var(--mute)}.st .new{border-color:var(--hot)}.st .G.new{color:var(--ink)}
+</style></head><body><main>
+<h1>Goal stack planning stepper</h1>
+<div class="bar"><label>Example<select id="ex"></select></label>
+<label>Goal solved first<select id="ord"></select></label>
+<label>Preconditions<select id="ae"><option value="0">Arm empty popped last (practice solution)</option><option value="1">Arm empty popped first (slides)</option></select></label></div>
+<div class="bar"><button id="reset">Reset</button><button id="back">Step back</button><button id="play" class="main">Play</button><button id="fwd">Step forward</button><button id="cyc">Next action</button><button id="end">To end</button><span id="pos" class="mute" style="align-self:center"></span></div>
+<p id="say" aria-live="polite"></p>
+<div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))">
+<section class="panel"><h2>Current state</h2><svg id="pic" role="img" aria-label="Blocks world state"></svg><h2 style="margin-top:12px">Plan so far</h2><div id="plan" class="list"></div><p class="mute" id="goal"></p></section>
+<section class="panel"><h2>Stack, top first</h2><div id="open" class="st"></div><p class="mute" style="margin-top:10px">Dark: action. Solid border: single goal. Dashed: compound goal, checked again later. Brick border: just pushed.</p></section></div>
+<section class="panel gap"><h2>Does the goal order matter here?</h2><div class="scroll"><table id="cmp"></table></div></section>
+<section class="panel gap"><h2>Trace</h2><div class="scroll tall"><table id="trace"></table></div></section>
+<section class="panel edit"><h2 style="margin:0">Edit the problem</h2>
+<label>Start state: one tower on each line, from the table up. A C means that C is on A.<textarea id="src" spellcheck="false" style="min-height:120px"></textarea></label>
+<label>Goals, such as on(A,B) on(B,C). You can also use ontable(X), clear(X), holding(X) and AE (arm empty).<input id="gs" spellcheck="false"></label><button id="apply">Use this problem</button><p id="err" role="alert"></p></section>
+</main><script>
+/*CORE*/
+const sh=f=>f[0]+(f.length>1?`(${f.slice(1).join(',')})`:''),un=t=>{const m=t.match(/^(\w+)(?:\((.*)\))?$/);return m[2]?[m[1],...m[2].split(',')]:[m[1]]};
+const OPS={pickup:x=>[[['ontable',x],['clear',x],['AE']],[['holding',x]],[['ontable',x],['AE']]],putdown:x=>[[['holding',x]],[['ontable',x],['AE']],[['holding',x]]],
+  unstack:(x,y)=>[[['on',x,y],['clear',x],['AE']],[['holding',x],['clear',y]],[['on',x,y],['AE']]],stack:(x,y)=>[[['holding',x],['clear',y]],[['on',x,y],['AE']],[['holding',x],['clear',y]]]};
+const op=a=>OPS[a[0]](...a.slice(1)).map(l=>l.map(sh));
+function start(t){const S=new Set(['AE']),seen=new Set();t.split('\n').map(l=>l.trim()).filter(Boolean).forEach((l,i)=>{const c=l.split(/[\s,]+/);c.forEach((b,j)=>{if(!/^\w{1,3}$/.test(b))throw Error(`Tower ${i+1}: “${b}” is not a block name`);if(seen.has(b))throw Error(`Block ${b} appears twice`);seen.add(b);S.add(j?`on(${b},${c[j-1]})`:`ontable(${b})`)});S.add(`clear(${c[c.length-1]})`)});if(!seen.size)throw Error('Give at least one block');return {S,B:[...seen]}}
+function goals(t,B){const g=(t.match(/\w+(\([^)]*\))?/g)||[]).map(x=>un(x.replace(/\s/g,'')));if(!g.length)throw Error('Give at least one goal');const need={on:2,ontable:1,clear:1,holding:1,AE:0};for(const f of g){if(!(f[0] in need)||f.length-1!=need[f[0]])throw Error(`Cannot read the goal “${sh(f)}”`);for(const b of f.slice(1))if(!B.includes(b))throw Error(`Block ${b} is not in the start state`);if(f[0]=='on'&&f[1]==f[2])throw Error('A block cannot be on itself')}return g.map(sh)}
+const progress=(S,a)=>{const [p,ad,de]=op(a),T=new Set(S);ad.forEach(x=>T.add(x));de.forEach(x=>T.delete(x));return T},applicable=(S,a)=>op(a)[0].every(p=>S.has(p));
+// The relevant action: chosen by looking at the current state, so no backtracking is needed in this domain.
+function choose(g,S){const [n,x,y]=un(g),F=[...S].map(un),held=F.find(f=>f[0]=='holding')?.[1];
+  if(n=='on')return ['stack',x,y];if(n=='ontable')return ['putdown',x];if(n=='AE')return held?['putdown',held]:null;
+  if(n=='holding'){const u=F.find(f=>f[0]=='on'&&f[1]==x);return u?['unstack',x,u[2]]:S.has(`ontable(${x})`)?['pickup',x]:null}
+  if(held==x)return ['putdown',x];const t=F.find(f=>f[0]=='on'&&f[2]==x);return t?['unstack',t[1],x]:null}
+function gsp(S0,G,aeFirst,cap=600){let S=new Set(S0),plan=[],st=[];const steps=[],J=l=>`{${l.join(', ')}}`;
+  const push=gs=>{st.push({k:'G',x:gs,n:1});for(const g of [...gs].reverse())st.push({k:'g',x:g,n:1})},old=()=>st=st.map(e=>({...e,n:0}));
+  const pre=a=>{let p=op(a)[0];if(a[0]=='stack'||aeFirst)p=[...p].reverse();return p},snap=o=>steps.push({st:st.map(e=>({...e})),S:[...S],plan:[...plan],...o});
+  push(G);snap({msg:`Push the compound goal ${J(G)}, then each goal. ${G[0]} is on top, so it is solved first.`,what:'start'});
+  while(st.length){if(steps.length>cap)return {steps,plan:null,why:'stopped after '+cap+' steps. The goals may be impossible together.'};const {k,x}=st.pop();old();
+    if(k=='a'){S=progress(S,x);plan.push(sh(x));snap({act:1,what:sh(x),res:'action',msg:`Pop the action ${sh(x)}. Its preconditions are true, so add it to the plan and update the state.`})}
+    else if(k=='G'){const no=x.filter(g=>!S.has(g));if(no.length)push(x);snap({what:J(x),res:no.length?'not true':'true',msg:no.length?`Pop ${J(x)}. ${no.join(' and ')} ${no.length>1?'are':'is'} not true any more, so push the set and its goals again.`:`Pop ${J(x)}. All of it is true.`})}
+    else if(S.has(x))snap({what:x,res:'true',msg:`Pop ${x}. It is true in the current state, so nothing to do.`});
+    else{const a=choose(x,S);if(!a){snap({what:x,res:'fail',msg:`Pop ${x}. It is not true, and no action can achieve it.`});return {steps,plan:null,why:'no relevant action'}}st.push({k:'a',x:a,n:1});push(pre(a));snap({what:x,res:'not true',add:sh(a),msg:`Pop ${x}. It is not true. Push the relevant action ${sh(a)} and its preconditions.`})}}
+  steps[steps.length-1].msg+=` The stack is empty. The plan has ${plan.length} action${plan.length==1?'':'s'}.`;return {steps,plan}}
+function shortest(S0,G,B){const key=S=>[...S].sort().join(' '),A=[];for(const x of B){A.push(['pickup',x],['putdown',x]);for(const y of B)if(x!=y)A.push(['unstack',x,y],['stack',x,y])}
+  let L=[new Set(S0)];const seen=new Set([key(S0)]);for(let d=0;L.length;d++){if(L.some(S=>G.every(g=>S.has(g))))return d;const N=[];for(const S of L)for(const a of A)if(applicable(S,a)){const T=progress(S,a),k=key(T);if(!seen.has(k)){seen.add(k);N.push(T)}}L=N}return null}
+/*END*/
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=v=>`var(--${v})`;
+const EX=[{n:'Three blocks, slides 33 to 37',t:'A\nB\nC',g:'on(A,B) on(B,C)',o:1},{n:'Sussman’s anomaly, slide 39',t:'A C\nB',g:'on(A,B) on(B,C)',o:0},{n:'Practice assignment, five blocks',t:'A D\nE B\nC',g:'on(A,C) on(B,D)',o:1},{n:'Big example, slide 16',t:'B A\nE D C\nI H G F\nJ\nO N M L K\nQ P',g:'on(G,A) on(B,J)',o:0},{n:'Tiny example, slide 55',t:'C B\nA',g:'ontable(B) on(A,B)',o:0}];
+let st={ex:0,src:EX[0].t,g:EX[0].g,i:0,o:EX[0].o},P,G,run,timer=0;
+const order=i=>[G[i],...G.filter((_,j)=>j!=i)];
+function load(){P=start(st.src);G=goals(st.g,P.B);if(st.o>=G.length)st.o=0;run=gsp(P.S,order(st.o),$('ae').value=='1')}
+function draw(s){const F=s.S.map(un),held=F.find(f=>f[0]=='holding')?.[1],col=F.filter(f=>f[0]=='ontable').map(f=>f[1]).sort((a,b)=>P.B.indexOf(a)-P.B.indexOf(b)).map(b=>{const c=[b];for(let u;u=F.find(f=>f[0]=='on'&&f[2]==c[c.length-1]);)c.push(u[1]);return c});
+  const n=P.B.length,big=n>8,w=big?34:52,gap=big?16:30,W=Math.max(340,n*(big?w*.62:w+gap)),mx=Math.max(3,...col.map(c=>c.length)),H=mx*w+w+70,y0=H-16,tw=col.length*w+(col.length-1)*gap,x0=(W-tw)/2,ax=W/2;let o=`<rect x="6" y="${y0}" width="${W-12}" height="10" fill="${C('ink')}"/>`;
+  const box=(x,y,b,h)=>`<rect x="${x}" y="${y}" width="${w}" height="${w}" rx="4" fill="${C(h?'hot':'panel')}" stroke="${C(h?'hot':'ink')}" stroke-width="2"/><text x="${x+w/2}" y="${y+w/2}" fill="${C(h?'onhot':'ink')}" style="font-size:${big?15:20}px">${esc(b)}</text>`;
+  o+=`<path d="M${ax} 0V14M${ax-w/2-5} 34V14H${ax+w/2+5}V34" fill="none" stroke="${C(held?'hot':'mute')}" stroke-width="4"/>`;if(held)o+=box(ax-w/2,20,held,1);
+  col.forEach((c,i)=>c.forEach((b,j)=>o+=box(x0+i*(w+gap),y0-(j+1)*w,b,0)));$('pic').setAttribute('viewBox',`0 0 ${W} ${H}`);$('pic').innerHTML=o}
+function show(){const s=run.steps[st.i],L=run.steps.length-1;$('say').textContent=s.msg;$('pos').textContent=`Step ${st.i} of ${L}`;draw(s);
+  $('open').innerHTML=[...s.st].reverse().map(e=>`<div class="${e.k}${e.n?' new':''}">${esc(e.k=='G'?`{${e.x.join(', ')}}`:e.k=='a'?sh(e.x):e.x)}</div>`).join('')||'<span class="mute">empty</span>';
+  $('plan').innerHTML=s.plan.map((a,i)=>`<b>${i+1}. ${esc(a)}</b>`).join('')||'<span class="mute">empty</span>';$('goal').textContent='Goal: '+G.map(g=>g+(s.S.includes(g)?' (true now)':' (not true now)')).join(', ')+'.';
+  $('trace').innerHTML='<tr><th>Step</th><th>Popped</th><th>Result</th><th>Pushed</th></tr>'+run.steps.slice(0,st.i+1).map((q,j)=>`<tr class="${j==st.i?'now':''}"><td>${j}</td><td>${esc(q.what)}</td><td>${q.res=='action'?'add to the plan':q.res||''}</td><td>${q.add?esc(q.add)+' and its preconditions':q.res=='not true'?'the set and its goals again':''}</td></tr>`).reverse().join('');
+  $('reset').disabled=$('back').disabled=st.i==0;$('fwd').disabled=$('end').disabled=$('play').disabled=st.i==L;if(st.i==L)halt()}
+function compare(){const best=P.B.length<=6?shortest(P.S,G,P.B):undefined;$('cmp').innerHTML='<tr><th>Goal solved first</th><th>Plan length</th><th>Plan</th></tr>'+G.map((g,i)=>{const r=gsp(P.S,order(i),$('ae').value=='1');return `<tr class="${i==st.o?'now':''}"><td><b>${esc(g)}</b></td><td>${r.plan?r.plan.length:'none'}</td><td>${r.plan?esc(r.plan.join(', ')):r.why}</td></tr>`}).join('')+`<tr><td><b>Shortest possible</b></td><td>${best===undefined?'–':best??'none'}</td><td>${best===undefined?'not computed for more than 6 blocks':best==null?'the goals cannot all be true together':'found by breadth first search over states'}</td></tr>`}
+function halt(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function go(i){st.i=Math.max(0,Math.min(i,run.steps.length-1));show()}
+function redo(){halt();st.i=0;load();$('ord').innerHTML=G.map((g,i)=>`<option value="${i}">${esc(g)}</option>`).join('');$('ord').value=st.o;compare();$('ex').value=st.ex;$('src').value=st.src;$('gs').value=st.g;show()}
+$('ex').innerHTML=EX.map((e,i)=>`<option value="${i}">${e.n}</option>`).join('')+'<option value="-1" hidden>Your own problem</option>';
+$('ord').onchange=e=>{st.o=+e.target.value;redo()};$('ae').onchange=redo;$('cyc').onclick=()=>{halt();const k=run.steps.findIndex((q,j)=>j>st.i&&q.act);go(k<0?1e9:k)};
+$('ex').onchange=e=>{const x=EX[e.target.value];Object.assign(st,{ex:+e.target.value,src:x.t,g:x.g,o:x.o});$('err').textContent='';redo()};
+$('apply').onclick=()=>{const old={...st};Object.assign(st,{ex:-1,src:$('src').value,g:$('gs').value,o:0});try{redo();$('err').textContent=''}catch(e){st=old;load();$('err').textContent=e.message}};
+$('reset').onclick=()=>{halt();go(0)};$('back').onclick=()=>{halt();go(st.i-1)};$('fwd').onclick=()=>{halt();go(st.i+1)};$('end').onclick=()=>{halt();go(1e9)};
+$('play').onclick=()=>{if(timer)return halt();timer=setInterval(()=>go(st.i+1),1500);$('play').textContent='Pause'};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key=='ArrowRight'){halt();go(st.i+1)}if(e.key=='ArrowLeft'){halt();go(st.i-1)}});
+const hm=location.hash.match(/^#(\d)(\d)-(\d+)$/);if(hm){const x=EX[hm[1]];Object.assign(st,{ex:+hm[1],src:x.t,g:x.g,o:+hm[2]})}redo();go(hm?+hm[3]:0);
+}
+</script></body></html>

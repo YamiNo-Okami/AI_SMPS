@@ -1,0 +1,1329 @@
+% AI: Search Methods for Problem Solving -- Week 4 notes
+% Compile with: pdflatex Week_04_notes.tex   (run twice for the contents page)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,enumitem,xcolor,listings,fancyhdr}
+\usepackage{algorithm,algpseudocode}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{goalc}{HTML}{1B7F4B}
+\definecolor{warnc}{HTML}{B4491F}
+\definecolor{soft}{HTML}{F3F6FA}
+
+% ---- course macros ----
+\newcommand{\src}[1]{{\small\color{ink}[#1]}}                 % slide / transcript reference
+\newcommand{\added}{{\small\normalfont\bfseries\color{warnc}[Added]}}    % not in the course material
+\newcommand{\fn}[1]{{\normalfont\textsc{#1}}}                              % MoveGen, GoalTest
+\newcommand{\MoveGen}{\fn{MoveGen}}
+\newcommand{\GoalTest}{\fn{GoalTest}}
+
+\newtcolorbox{idea}{colback=soft,colframe=ink,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title=Main idea,fonttitle=\bfseries}
+\newtcolorbox{warn}[1]{colback=warnc!5,colframe=warnc,boxrule=0.6pt,arc=2pt,left=8pt,right=8pt,title={#1},fonttitle=\bfseries}
+
+\lstset{language=Python,basicstyle=\ttfamily\small,keywordstyle=\color{ink}\bfseries,
+  commentstyle=\color{goalc}\itshape,stringstyle=\color{warnc},showstringspaces=false,
+  columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{black!25},
+  backgroundcolor=\color{soft},xleftmargin=4pt,xrightmargin=4pt,aboveskip=8pt,belowskip=8pt}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\usepackage{needspace,xstring}
+\frenchspacing
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small AI: Search Methods for Problem Solving}\rhead{\small Week 4}\cfoot{\thepage}
+
+\tikzset{
+  st/.style={draw=black!60,rounded corners=2pt,minimum width=1.5cm,minimum height=0.58cm,font=\small,fill=white},
+  goal/.style={st,draw=goalc,very thick,fill=goalc!10},
+  start/.style={st,draw=ink,very thick,fill=ink!10},
+  bi/.style={Latex-Latex,black!65},
+  one/.style={-Latex,dashed,warnc},
+  lab/.style={font=\footnotesize,black!70}}
+
+\tikzset{nd/.style={draw=black!65,circle,minimum size=0.62cm,inner sep=0pt,font=\small,fill=white}}
+\algrenewcommand\algorithmicindent{1.2em}
+\AtBeginEnvironment{algorithmic}{\small}
+\allowdisplaybreaks
+\title{\vspace{-1.6cm}\bfseries Week 4: Randomised Search\\[4pt]\large Study notes}
+\author{AI: Search Methods for Problem Solving\\Prof.\ Deepak Khemani, IIT Madras}
+\date{\vspace{-1cm}}
+\begin{document}
+\maketitle
+{\setcounter{tocdepth}{1}\setlength{\parskip}{0pt}\tableofcontents}
+
+\section*{What these notes are based on}
+\addcontentsline{toc}{section}{What these notes are based on}
+All five lectures have transcripts, and one slide file covers the whole week.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lYl@{}}\toprule
+\textbf{Lecture} & \textbf{Transcript file} & \textbf{Slides}\\\midrule
+4.1 Iterated hill climbing & Iterated Hill Climbing & 1--11\\
+4.2 Stochastic local search & Stochastic Local Search & 12--21\\
+4.3 Genetic algorithms & Genetic Algorithms & 22--49\\
+4.4 Solving TSP using GAs & Solving TSP using GAs & 50--71\\
+4.5 Emergent systems and ant colony optimization & Emergent Systems and Ant Colony Optimization & 72--98\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{References.} \src{17} is slide 17 of \textit{5.\ AI-SMPS-POD-Stochastic-Local-Search.pdf}. \src{T 04:00} is a slide-change time printed in the transcript. \added{} marks anything that is not in the course material.
+
+\textbf{If time is short,} study the acceptance probability in 4.2, the selection table in 4.3, and the crossovers in 4.4. These lead to calculations that are easy to ask in an exam.
+
+\newpage
+\section{Lecture 4.1: Iterated hill climbing}
+\begin{idea}
+Hill climbing stops at the first peak it reaches. In a \emph{solution space}, the start node has no special meaning. So start again from many \textbf{random} nodes, and keep the best result. \src{1--11}
+\end{idea}
+\textbf{Link to the previous lecture.} Week 3 escaped local optima with \emph{deterministic} methods: beam search, variable neighbourhood descent and tabu search. This week uses \emph{chance}.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Literal & A variable, or its negation & $a$ or $\lnot a$ \src{4}\\
+Clause & Literals joined by ``or'' & True if at least one literal is true \src{4}\\
+CNF & Clauses joined by ``and'' & True if every clause is true \src{4}\\
+$h$ for SAT & How good a candidate is & Number of satisfied clauses \src{10}\\
+Footprint & The starts from which it works & Nodes from which hill climbing reaches the global maximum \src{11}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{How hard is SAT?}
+\src{2--5}
+\begin{itemize}
+\item With $N$ variables there are $2^N$ candidates. TSP has $N!$, which is far worse.
+\item \textbf{2SAT} (at most 2 literals in a clause) is in P: easy. \textbf{3SAT} is NP-complete.
+\item With $m$ clauses and $n$ variables, a random 3SAT formula is almost always satisfiable when $m/n$ is small. Near $\mathbf{m/n=4.3}$ this chance drops suddenly, and there the problems are \emph{hardest} for deterministic methods. Far below, a solution is easy to find. Far above, it is quickly clear that there is none. \src{5, T 11:36}
+\end{itemize}
+
+\Needspace{14\baselineskip}
+\subsection{The algorithm}
+\src{9}
+\begin{algorithmic}[1]
+\Function{Iterated-Hill-Climbing}{$N$}
+\State bestNode $\gets$ random candidate solution
+\Loop{ $N$ times}
+\State currentBest $\gets$ \Call{Hill-Climbing}{new random candidate solution}
+\If{$h$(currentBest) is better than $h$(bestNode)}
+\State bestNode $\gets$ currentBest
+\EndIf
+\EndLoop
+\State \Return bestNode
+\EndFunction
+\end{algorithmic}
+
+\Needspace{7\baselineskip}
+\subsection{Example}
+\src{10} $F=(a\lor\lnot b)\land(\lnot a\lor b\lor c)\land(\lnot c\lor d)\land(d)\land(\lnot a\lor b\lor d)\land(\lnot a\lor\lnot d)$. A move flips one bit. The table shows where hill climbing ends \added, by code:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}\toprule
+\textbf{Start} & \textbf{Ends at} & \\\midrule
+0000, 0001, 0101, 1001 & 0001 & $h=6$, a solution\\
+0010, 0011, 0110, 0111, 1010, 1011 & 0011 & $h=6$, a solution\\
+1100, 1101, 1111 & itself & $h=5$, stuck\\
+1110 & 1100 or 1111 & stuck\\
+0100, 1000 & 0001 or 1100 & depends on how a tie is broken\\\bottomrule
+\end{tabular}\end{center}
+So 10 of the 16 starts are \emph{sure} to succeed. These are the 8 blue nodes and the 2 solutions on the slide.
+
+\Needspace{7\baselineskip}
+\subsection{How many restarts? \texorpdfstring{\added}{[Added]}}
+If one run succeeds with probability $p$, all $N$ runs fail with probability $(1-p)^N$. So
+\[P(\text{success})=1-(1-p)^N.\]
+For the example, take $p=10/16$. One run gives 0.63, three runs 0.95, and five runs 0.99. If the footprint is small, you need many runs: with $p=0.01$, about 300 for a chance of 95\%.
+
+\textbf{Exercise from the lecture} \src{T 01:17}. Take the formula on slide 4, $F=(a\lor\lnot b\lor e)\land b\land(\lnot c\lor d\lor f)\land(d\lor\lnot e)\land(\lnot a\lor b\lor d)\land(a\lor\lnot d)$. Does 100101 satisfy it? \textbf{No:} the clause $b$ needs $b=1$, but here $b=0$. The other five clauses are true. (111111 satisfies all six.)
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Using it where the start is \emph{fixed}, as in route finding. It fits solution space search, where only the end matters.
+\item Forgetting to keep the best node over all runs.
+\end{itemize}
+
+\newpage
+\section{Lecture 4.2: Stochastic local search}
+\begin{idea}
+Make the \emph{moves} random. Look at \emph{one} random neighbour, and move to it with a probability: high if it is better, low (but not zero) if it is worse. \textbf{Simulated annealing} starts with a high temperature, where almost anything is accepted, and cools down slowly until it behaves like hill climbing. \src{12--21}
+\end{idea}
+\textbf{Link to the previous lecture.} 4.1 made the \emph{start} random. Now every step is random.
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Exploitation & Follow the slope & What hill climbing does \src{13}\\
+Exploration & Wander about & What a random walk does \src{13}\\
+$\Delta E$ & How much better the neighbour is & $eval(v_N)-eval(v_C)$, for maximisation \src{14}\\
+Temperature $T$ & How willing we are to accept bad moves & A parameter of the sigmoid \src{15}\\
+Sigmoid & An S-shaped curve from 0 to 1 & $P=\dfrac{1}{1+e^{-\Delta E/T}}$ \src{15}\\
+Annealing & Heat a metal, then cool it slowly & Atoms settle in a state of low energy \src{16}\\
+Epoch & A period with constant $T$ & The inner loop of the algorithm \src{17}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{7\baselineskip}
+\subsection{Three algorithms, from random to controlled}
+\textbf{Random walk} \src{13}: move to a random neighbour, always, and remember the best node seen. Pure exploration.
+
+\textbf{Stochastic hill climbing} \src{14--15}: choose \emph{one} random neighbour $v_N$, and move to it with probability $P$ above, for a \emph{fixed} $T$. It is cheap, since it does not generate all neighbours. \src{T 08:06}
+
+\textbf{Simulated annealing} \src{17}: the same, but $T$ gets lower with time.
+\Needspace{17\baselineskip}
+\begin{algorithmic}[1]
+\Function{SimulatedAnnealing}{}
+\State node $\gets$ random candidate solution or start; \quad bestNode $\gets$ node
+\State $T\gets$ some large value
+\For{time $\gets 1$ to numberOfEpochs}
+\While{some termination criteria} \Comment{$M$ cycles in a simple case}
+\State neighbour $\gets$ \Call{RandomNeighbour}{node}
+\State $\Delta E\gets$ \Call{Eval}{neighbour} $-$ \Call{Eval}{node}
+\If{\Call{Random}{0, 1} $<1/(1+e^{-\Delta E/T})$}
+\State node $\gets$ neighbour
+\If{\Call{Eval}{node} $>$ \Call{Eval}{bestNode}}
+\State bestNode $\gets$ node
+\EndIf
+\EndIf
+\EndWhile
+\State $T\gets$ \Call{CoolingFunction}{$T$, time}
+\EndFor
+\State \Return bestNode
+\EndFunction
+\end{algorithmic}
+\textbf{Why the random number?} \src{T 08:06} It is how a program does something ``with probability 0.7''. Random(0, 1) is below 0.7 in 70\% of the cases.
+
+\Needspace{7\baselineskip}
+\subsection{The probability, in numbers}
+\src{18--19} In both tables the current node has $eval(v_C)=107$.
+\begin{center}\small
+\begin{minipage}[t]{.47\linewidth}\centering
+\textbf{Effect of $T$,} with $\Delta E=+13$\\[3pt]
+\begin{tabular}{@{}lll@{}}\toprule
+$T$ & $e^{-13/T}$ & $P$\\\midrule
+1 & 0.000002 & 1.00\\
+5 & 0.0743 & 0.93\\
+10 & 0.2725 & 0.79\\
+20 & 0.5220 & 0.66\\
+50 & 0.7711 & 0.56\\
+$10^{10}$ & 0.99999\dots & 0.50\\\bottomrule
+\end{tabular}\end{minipage}\hfill
+\begin{minipage}[t]{.5\linewidth}\centering
+\textbf{Effect of $\Delta E$,} with $T=10$\\[3pt]
+\begin{tabular}{@{}llll@{}}\toprule
+$eval(v_N)$ & $\Delta E$ & $e^{-\Delta E/10}$ & $P$\\\midrule
+80 & $-27$ & 14.88 & 0.06\\
+100 & $-7$ & 2.01 & 0.33\\
+107 & 0 & 1.00 & 0.50\\
+120 & $+13$ & 0.27 & 0.79\\
+150 & $+43$ & 0.01 & 0.99\\\bottomrule
+\end{tabular}\end{minipage}\end{center}
+(The slide has 0.78 for 0.786, which is rounded down.)
+
+\textbf{Three facts to remember}
+\begin{enumerate}
+\item \textbf{$\Delta E=0$ gives $P=0.5$, for every $T$.} On a plateau, it moves half of the time. That is wanted: it is exploration. \src{T 03:57}
+\item \textbf{$T\to\infty$:} $\Delta E/T\to 0$, so $P\to\frac{1}{1+1}=0.5$ for \emph{every} neighbour, good or bad. This is a random walk.
+\item \textbf{$T\to 0$:} for a better node, $-\Delta E/T\to-\infty$, so $P\to 1$. For a worse node, $-\Delta E/T\to+\infty$, so $P\to 0$. This is hill climbing. \src{18}
+\end{enumerate}
+\begin{center}
+\begin{tikzpicture}[xscale=.13,yscale=2.6]
+\draw[-Latex] (-32,0)--(34,0) node[right]{$\Delta E$};\draw (0,-.03)--(0,1.08);\draw[dashed,black!40] (-30,1)--(30,1);\draw[dashed,black!40] (-30,.5)--(30,.5);
+\node[left,font=\small] at (-30,1){1};\node[left,font=\small] at (-30,.5){0.5};\node[left,font=\small] at (-30,0){0};
+\draw[very thick,warnc] plot coordinates {(-30,0.0000) (-29.5,0.0000) (-29,0.0000) (-28.5,0.0000) (-28,0.0000) (-27.5,0.0000) (-27,0.0000) (-26.5,0.0000) (-26,0.0000) (-25.5,0.0000) (-25,0.0000) (-24.5,0.0000) (-24,0.0000) (-23.5,0.0000) (-23,0.0000) (-22.5,0.0000) (-22,0.0000) (-21.5,0.0000) (-21,0.0000) (-20.5,0.0000) (-20,0.0000) (-19.5,0.0000) (-19,0.0000) (-18.5,0.0000) (-18,0.0000) (-17.5,0.0000) (-17,0.0000) (-16.5,0.0000) (-16,0.0000) (-15.5,0.0000) (-15,0.0000) (-14.5,0.0000) (-14,0.0000) (-13.5,0.0000) (-13,0.0000) (-12.5,0.0000) (-12,0.0000) (-11.5,0.0000) (-11,0.0000) (-10.5,0.0000) (-10,0.0000) (-9.5,0.0001) (-9,0.0001) (-8.5,0.0002) (-8,0.0003) (-7.5,0.0006) (-7,0.0009) (-6.5,0.0015) (-6,0.0025) (-5.5,0.0041) (-5,0.0067) (-4.5,0.0110) (-4,0.0180) (-3.5,0.0293) (-3,0.0474) (-2.5,0.0759) (-2,0.1192) (-1.5,0.1824) (-1,0.2689) (-0.5,0.3775) (0,0.5000) (0.5,0.6225) (1,0.7311) (1.5,0.8176) (2,0.8808) (2.5,0.9241) (3,0.9526) (3.5,0.9707) (4,0.9820) (4.5,0.9890) (5,0.9933) (5.5,0.9959) (6,0.9975) (6.5,0.9985) (7,0.9991) (7.5,0.9994) (8,0.9997) (8.5,0.9998) (9,0.9999) (9.5,0.9999) (10,1.0000) (10.5,1.0000) (11,1.0000) (11.5,1.0000) (12,1.0000) (12.5,1.0000) (13,1.0000) (13.5,1.0000) (14,1.0000) (14.5,1.0000) (15,1.0000) (15.5,1.0000) (16,1.0000) (16.5,1.0000) (17,1.0000) (17.5,1.0000) (18,1.0000) (18.5,1.0000) (19,1.0000) (19.5,1.0000) (20,1.0000) (20.5,1.0000) (21,1.0000) (21.5,1.0000) (22,1.0000) (22.5,1.0000) (23,1.0000) (23.5,1.0000) (24,1.0000) (24.5,1.0000) (25,1.0000) (25.5,1.0000) (26,1.0000) (26.5,1.0000) (27,1.0000) (27.5,1.0000) (28,1.0000) (28.5,1.0000) (29,1.0000) (29.5,1.0000) (30,1.0000)};
+\draw[very thick,ink] plot coordinates {(-30,0.0025) (-29.5,0.0027) (-29,0.0030) (-28.5,0.0033) (-28,0.0037) (-27.5,0.0041) (-27,0.0045) (-26.5,0.0050) (-26,0.0055) (-25.5,0.0061) (-25,0.0067) (-24.5,0.0074) (-24,0.0082) (-23.5,0.0090) (-23,0.0100) (-22.5,0.0110) (-22,0.0121) (-21.5,0.0134) (-21,0.0148) (-20.5,0.0163) (-20,0.0180) (-19.5,0.0198) (-19,0.0219) (-18.5,0.0241) (-18,0.0266) (-17.5,0.0293) (-17,0.0323) (-16.5,0.0356) (-16,0.0392) (-15.5,0.0431) (-15,0.0474) (-14.5,0.0522) (-14,0.0573) (-13.5,0.0630) (-13,0.0691) (-12.5,0.0759) (-12,0.0832) (-11.5,0.0911) (-11,0.0998) (-10.5,0.1091) (-10,0.1192) (-9.5,0.1301) (-9,0.1419) (-8.5,0.1545) (-8,0.1680) (-7.5,0.1824) (-7,0.1978) (-6.5,0.2142) (-6,0.2315) (-5.5,0.2497) (-5,0.2689) (-4.5,0.2891) (-4,0.3100) (-3.5,0.3318) (-3,0.3543) (-2.5,0.3775) (-2,0.4013) (-1.5,0.4256) (-1,0.4502) (-0.5,0.4750) (0,0.5000) (0.5,0.5250) (1,0.5498) (1.5,0.5744) (2,0.5987) (2.5,0.6225) (3,0.6457) (3.5,0.6682) (4,0.6900) (4.5,0.7109) (5,0.7311) (5.5,0.7503) (6,0.7685) (6.5,0.7858) (7,0.8022) (7.5,0.8176) (8,0.8320) (8.5,0.8455) (9,0.8581) (9.5,0.8699) (10,0.8808) (10.5,0.8909) (11,0.9002) (11.5,0.9089) (12,0.9168) (12.5,0.9241) (13,0.9309) (13.5,0.9370) (14,0.9427) (14.5,0.9478) (15,0.9526) (15.5,0.9569) (16,0.9608) (16.5,0.9644) (17,0.9677) (17.5,0.9707) (18,0.9734) (18.5,0.9759) (19,0.9781) (19.5,0.9802) (20,0.9820) (20.5,0.9837) (21,0.9852) (21.5,0.9866) (22,0.9879) (22.5,0.9890) (23,0.9900) (23.5,0.9910) (24,0.9918) (24.5,0.9926) (25,0.9933) (25.5,0.9939) (26,0.9945) (26.5,0.9950) (27,0.9955) (27.5,0.9959) (28,0.9963) (28.5,0.9967) (29,0.9970) (29.5,0.9973) (30,0.9975)};
+\draw[very thick,goalc] plot coordinates {(-30,0.1192) (-29.5,0.1227) (-29,0.1264) (-28.5,0.1301) (-28,0.1339) (-27.5,0.1378) (-27,0.1419) (-26.5,0.1460) (-26,0.1502) (-25.5,0.1545) (-25,0.1589) (-24.5,0.1634) (-24,0.1680) (-23.5,0.1727) (-23,0.1775) (-22.5,0.1824) (-22,0.1874) (-21.5,0.1926) (-21,0.1978) (-20.5,0.2032) (-20,0.2086) (-19.5,0.2142) (-19,0.2198) (-18.5,0.2256) (-18,0.2315) (-17.5,0.2375) (-17,0.2435) (-16.5,0.2497) (-16,0.2560) (-15.5,0.2624) (-15,0.2689) (-14.5,0.2755) (-14,0.2822) (-13.5,0.2891) (-13,0.2959) (-12.5,0.3029) (-12,0.3100) (-11.5,0.3172) (-11,0.3245) (-10.5,0.3318) (-10,0.3392) (-9.5,0.3468) (-9,0.3543) (-8.5,0.3620) (-8,0.3697) (-7.5,0.3775) (-7,0.3854) (-6.5,0.3933) (-6,0.4013) (-5.5,0.4093) (-5,0.4174) (-4.5,0.4256) (-4,0.4337) (-3.5,0.4419) (-3,0.4502) (-2.5,0.4584) (-2,0.4667) (-1.5,0.4750) (-1,0.4833) (-0.5,0.4917) (0,0.5000) (0.5,0.5083) (1,0.5167) (1.5,0.5250) (2,0.5333) (2.5,0.5416) (3,0.5498) (3.5,0.5581) (4,0.5663) (4.5,0.5744) (5,0.5826) (5.5,0.5907) (6,0.5987) (6.5,0.6067) (7,0.6146) (7.5,0.6225) (8,0.6303) (8.5,0.6380) (9,0.6457) (9.5,0.6532) (10,0.6608) (10.5,0.6682) (11,0.6755) (11.5,0.6828) (12,0.6900) (12.5,0.6971) (13,0.7041) (13.5,0.7109) (14,0.7178) (14.5,0.7245) (15,0.7311) (15.5,0.7376) (16,0.7440) (16.5,0.7503) (17,0.7565) (17.5,0.7625) (18,0.7685) (18.5,0.7744) (19,0.7802) (19.5,0.7858) (20,0.7914) (20.5,0.7968) (21,0.8022) (21.5,0.8074) (22,0.8126) (22.5,0.8176) (23,0.8225) (23.5,0.8273) (24,0.8320) (24.5,0.8366) (25,0.8411) (25.5,0.8455) (26,0.8498) (26.5,0.8540) (27,0.8581) (27.5,0.8622) (28,0.8661) (28.5,0.8699) (29,0.8736) (29.5,0.8773) (30,0.8808)};
+\draw[very thick,black!60] plot coordinates {(-30,0.4256) (-29.5,0.4268) (-29,0.4280) (-28.5,0.4292) (-28,0.4305) (-27.5,0.4317) (-27,0.4329) (-26.5,0.4341) (-26,0.4354) (-25.5,0.4366) (-25,0.4378) (-24.5,0.4391) (-24,0.4403) (-23.5,0.4415) (-23,0.4428) (-22.5,0.4440) (-22,0.4452) (-21.5,0.4465) (-21,0.4477) (-20.5,0.4489) (-20,0.4502) (-19.5,0.4514) (-19,0.4526) (-18.5,0.4539) (-18,0.4551) (-17.5,0.4564) (-17,0.4576) (-16.5,0.4588) (-16,0.4601) (-15.5,0.4613) (-15,0.4626) (-14.5,0.4638) (-14,0.4651) (-13.5,0.4663) (-13,0.4675) (-12.5,0.4688) (-12,0.4700) (-11.5,0.4713) (-11,0.4725) (-10.5,0.4738) (-10,0.4750) (-9.5,0.4763) (-9,0.4775) (-8.5,0.4788) (-8,0.4800) (-7.5,0.4813) (-7,0.4825) (-6.5,0.4838) (-6,0.4850) (-5.5,0.4863) (-5,0.4875) (-4.5,0.4888) (-4,0.4900) (-3.5,0.4913) (-3,0.4925) (-2.5,0.4938) (-2,0.4950) (-1.5,0.4963) (-1,0.4975) (-0.5,0.4988) (0,0.5000) (0.5,0.5012) (1,0.5025) (1.5,0.5037) (2,0.5050) (2.5,0.5062) (3,0.5075) (3.5,0.5087) (4,0.5100) (4.5,0.5112) (5,0.5125) (5.5,0.5137) (6,0.5150) (6.5,0.5162) (7,0.5175) (7.5,0.5187) (8,0.5200) (8.5,0.5212) (9,0.5225) (9.5,0.5237) (10,0.5250) (10.5,0.5262) (11,0.5275) (11.5,0.5287) (12,0.5300) (12.5,0.5312) (13,0.5325) (13.5,0.5337) (14,0.5349) (14.5,0.5362) (15,0.5374) (15.5,0.5387) (16,0.5399) (16.5,0.5412) (17,0.5424) (17.5,0.5436) (18,0.5449) (18.5,0.5461) (19,0.5474) (19.5,0.5486) (20,0.5498) (20.5,0.5511) (21,0.5523) (21.5,0.5535) (22,0.5548) (22.5,0.5560) (23,0.5572) (23.5,0.5585) (24,0.5597) (24.5,0.5609) (25,0.5622) (25.5,0.5634) (26,0.5646) (26.5,0.5659) (27,0.5671) (27.5,0.5683) (28,0.5695) (28.5,0.5708) (29,0.5720) (29.5,0.5732) (30,0.5744)};
+\node[warnc,font=\small,anchor=west] at (31,.98){$T=1$};\node[ink,font=\small,anchor=west] at (31,.84){};\node[goalc,font=\small,anchor=west] at (31,.80){$T=15$};\node[black!60,font=\small,anchor=west] at (31,.57){$T=100$};\node[ink,font=\small] at (15.5,.83){$T=5$};\draw[ink,thin] (13,.87)--(11.5,.90);
+\end{tikzpicture}\end{center}
+\textbf{Useful check} \added: $P(\Delta E)+P(-\Delta E)=1$. If a move is accepted with probability 0.79, the opposite move is accepted with 0.21.
+
+\Needspace{7\baselineskip}
+\subsection{Why does it work?}
+\src{20} Two peaks, $A$ low and $B$ high, with a valley between them. To leave $A$, you lose only a little, $\Delta E_A$. To leave $B$, you lose much more. So moving from $A$ to $B$ is \emph{more likely} than from $B$ to $A$. As $T$ goes down, the search settles near the higher peak.
+
+It works well on a \textbf{jagged surface with a broader trend} towards the optimum \src{21}: many small local optima, but the general slope is right. Here the footprint of hill climbing is very small.
+
+\textbf{No guarantee} \src{T 23:09}: it may still miss the global maximum. In practice it works very well.
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+The function has a peak every 10 steps, and the best one is at $x=70$. Hill climbing finds it from only 11 of the 101 starts.
+\begin{lstlisting}
+import math, random
+
+def f(x):                               # jagged, with a trend towards 70
+    return 60 - abs(x - 70) + 12 * math.cos(x * math.pi / 5)
+
+def neighbours(x):
+    return [y for y in (x - 1, x + 1) if 0 <= y <= 100]
+
+def hill_climbing(x):
+    while True:
+        best = max(neighbours(x), key=f)
+        if f(best) <= f(x):
+            return x
+        x = best
+
+def simulated_annealing(x, T=20.0, epochs=60, M=200, cooling=0.92):
+    best = x
+    for _ in range(epochs):
+        for _ in range(M):
+            y = random.choice(neighbours(x))
+            dE = f(y) - f(x)
+            p = 1 / (1 + math.exp(min(700, -dE / T)))   # avoid overflow
+            if random.random() < p:
+                x = y
+                if f(x) > f(best):
+                    best = x
+        T *= cooling
+    return best
+
+random.seed(1)
+print(sum(hill_climbing(x) == 70 for x in range(101)))            # 11
+print(sum(simulated_annealing(x) == 70 for x in range(101)))      # 79
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Getting the sign wrong. The exponent is $-\Delta E/T$. For a \emph{minimisation} problem such as TSP, use $\Delta E=eval(v_C)-eval(v_N)$, so that better is still positive.
+\item Thinking that a better neighbour is \emph{always} accepted. With the sigmoid it is not. (Many books use another rule: always accept a better one, and accept a worse one with $e^{\Delta E/T}$. In this course, use the sigmoid.)
+\item Generating all neighbours and taking the best. It looks at \emph{one} random neighbour.
+\item Returning the last node instead of the best one seen.
+\end{itemize}
+\begin{warn}{Slip in the transcript}
+\textbf{T 27:56:} for $\Delta E=43$ the probability is printed as ``0.1''. The slide has the right value, \textbf{0.99}.
+\end{warn}
+
+\newpage
+\section{Lecture 4.3: Genetic algorithms}
+\begin{idea}
+Work with a whole \textbf{population} of candidates. The fitter ones get more copies (\textbf{selection}), pairs exchange parts (\textbf{crossover}), and now and then a random change is made (\textbf{mutation}). Good parts from different parents can come together in one child. \src{22--49}
+\end{idea}
+\textbf{Link to the previous lecture.} Simulated annealing improves one candidate. A genetic algorithm (GA) improves many together, and they \emph{exchange} information.
+
+\textbf{The background} \src{23--34}. ``Things that persist, persist'' (Steve Grand). Resources are limited, so individuals compete, and the fittest survive (Darwin). Children take genes from two parents, so each child is new. The \textbf{genotype} is the set of genes; the \textbf{phenotype} is the body that competes in the world. GAs are due to John Holland (1975), and were made popular by David Goldberg. \src{35}
+
+\Needspace{7\baselineskip}
+\subsection{Key terms}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}l Y Y@{}}\toprule
+Term & \textbf{In plain language} & \textbf{More formally}\\\midrule
+Chromosome & One candidate, written as a string & An encoding of a candidate solution \src{49}\\
+Gene & One component of it & For example, one bit \src{49}\\
+Fitness & How good a candidate is & The evaluation function \src{35}\\
+Selection & Copy the fit ones more often & $P(\text{select }i)=f_i/\sum_j f_j$ \src{37, 45}\\
+Expected copies & How many copies on average & $N f_i/\sum_j f_j = f_i/\bar f$ \src{45}\\
+Single point crossover & Cut both parents at one place and swap the tails & \src{38}\\
+Mutation & Change a gene at random & With a low probability \src{36}\\\bottomrule
+\end{tabularx}\end{center}
+
+\Needspace{16\baselineskip}
+\subsection{The algorithm}
+\src{39}
+\begin{algorithmic}[1]
+\Function{Genetic-Algorithm}{}
+\State $P\gets$ create $N$ candidate solutions \Comment{initial population}
+\Repeat
+\State compute fitness value for each member of $P$
+\State $S\gets$ with probability proportional to fitness value, randomly select $N$ members from $P$
+\State offspring $\gets$ partition $S$ into two halves, and randomly mate and crossover members
+\Statex \hspace{2.2cm} to generate $N$ offsprings
+\State with a low probability mutate some offsprings
+\State replace $k$ weakest members of $P$ with $k$ strongest offsprings
+\Until{some termination criteria}
+\State \Return the best member of $P$
+\EndFunction
+\end{algorithmic}
+\textbf{The number $k$} \src{T 20:54}. $k=N$ replaces the whole population. A smaller $k$ keeps the strongest old members safe.
+
+\textbf{Exercise: how do you program the roulette wheel?} \src{37} Add up the fitness values one after another. Choose a random number $r$ between 0 and the total. The first candidate whose running sum is \emph{above} $r$ is selected. Do this $N$ times. In the example below, the running sums are 169, 745, 809, 1170. If $r=500$, the second candidate is selected \added.
+
+\Needspace{7\baselineskip}
+\subsection{Trace: the tiny example}
+\src{44--47} A chromosome has 5 bits, and the fitness is the \emph{square} of the number. The population has 4 members.
+
+\textbf{Cycle 1: selection.}
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}\toprule
+\textbf{Candidate} & \textbf{Number} & $f(x)$ & \textbf{Probability} & \textbf{Expected copies} & \textbf{Actual copies}\\\midrule
+01101 & 13 & 169 & 0.14 & 0.58 & 1\\
+11000 & 24 & 576 & 0.49 & 1.97 & 2\\
+01000 & 8 & 64 & 0.05 & 0.22 & 0\\
+10011 & 19 & 361 & 0.31 & 1.23 & 1\\\midrule
+& & 1170 & & & average 293\\\bottomrule
+\end{tabular}\end{center}
+For the first one, $169/1170=0.144$, and $4\times0.144=0.58$. The actual copies come from the random wheel. (For the third one, $64/1170=0.055$; the slide writes 0.06.)
+
+\textbf{Cycle 1: crossover.} The bar shows the cut.
+\begin{center}\small
+\begin{tabular}{@{}llcc@{\hskip 1.2cm}llcc@{}}\toprule
+\textbf{Parents} & \textbf{Children} & \textbf{No.} & $f$ & \textbf{Parents} & \textbf{Children} & \textbf{No.} & $f$\\\midrule
+0110$|$1 & 01100 & 12 & 144 & 11$|$000 & 11011 & 27 & 729\\
+1100$|$0 & 11001 & 25 & 625 & 10$|$011 & 10000 & 16 & 256\\\bottomrule
+\end{tabular}\end{center}
+The total is now 1754, and the average rises from 293 to \textbf{439}.
+
+\textbf{Cycle 2: selection.} The expected copies are 0.33, 1.42, 1.66 and 0.58. Say the wheel gives two copies of 11001 and two of 11011. The total is 2708, and the average is 677: fitter again. But look at the \emph{third} bit: it is \textbf{0 in all four}. No crossover can ever make it 1, so the best that can be reached is 11011 $=27$, and not 11111 $=31$. Only \textbf{mutation} can bring the missing gene back.
+
+\textbf{The lesson, stressed by the lecturer} \src{T 29:51}: a \textbf{large and diverse} population is necessary. His example from nature is the cheetah: a perfect hunter, but with so little variety that it cannot adapt.
+
+\Needspace{7\baselineskip}
+\subsection{Crossover on a SAT problem}
+\src{40} $F=(a\lor\lnot b\lor e)\land(\lnot a\lor b\lor c)\land(\lnot c\lor d\lor f)\land(d\lor\lnot e\lor f)\land(\lnot a\lor b\lor d)\land(a\lor\lnot d\lor f)$. The cut is after the third bit.
+\begin{center}\small
+\begin{tabular}{@{}lllc@{}}\toprule
+& \textbf{Candidate} & \textbf{Clauses} & $h$\\\midrule
+Parent 1 & 010$|$110 & 1 1 1 1 1 0 & 5\\
+Parent 2 & 111$|$010 & 1 1 0 0 1 1 & 4\\
+Child 1 & 111110 & 1 1 1 1 1 1 & \textbf{6: a solution}\\
+Child 2 & 010010 & 1 1 1 0 1 1 & 5\\\bottomrule
+\end{tabular}\end{center}
+\begin{warn}{Two calculation slips on the slides \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Slide 40} gives $h=4$ for parent 1 and for child 2. It counts the first clause, $(a\lor\lnot b\lor e)$, as 0. But $e=1$ in both, so the clause is true, and both have $h=5$. The point of the example is not affected: child 1 is a solution.
+\item \textbf{Slide 47} writes the average as 493. It is $1754/4=438.5$, or \textbf{439}, as on slide 46. (The transcript says 433.)
+\end{itemize}
+\end{warn}
+
+\Needspace{7\baselineskip}
+\subsection{What happens to the population}
+\src{42--43, 48} At first it is spread over the whole space. Later, more and more members sit near the peaks. If this goes too far, all are alike, and nothing new appears.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Mixing up \emph{probability} and \emph{expected copies}. Multiply by $N$.
+\item Selecting ``the best $N$''. Selection is random. A weak candidate can be lucky, and the same parent can be chosen twice.
+\item Forgetting that both children come from the \emph{same} cut.
+\end{itemize}
+
+\newpage
+\section{Lecture 4.4: Solving TSP using genetic algorithms}
+\begin{idea}
+A tour is a \emph{permutation}, so a simple cut-and-swap gives cities twice and leaves others out. There are two ways out: \textbf{special crossovers} (cycle, PMX, order), or \textbf{another representation} (adjacency, ordinal). \src{50--71}
+\end{idea}
+\textbf{Link to the previous lecture.} Slide 49 said that a careful encoding is needed. TSP shows why.
+
+\textbf{Setup} \src{51}. The \textbf{path representation} lists the cities in order; the tour returns from the last to the first. The fitness is the cost of the tour, which we \emph{minimise}: the cheapest tours are the fittest. So for selection you need a value that grows when the cost falls, such as 1/cost \added.
+
+\textbf{The parents} used in the whole lecture:
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.50){Place};
+\node[i] at (0.40,-0.50){1};
+\node[i] at (1.12,-0.50){2};
+\node[i] at (1.84,-0.50){3};
+\node[i] at (2.56,-0.50){4};
+\node[i] at (3.28,-0.50){5};
+\node[i] at (4.00,-0.50){6};
+\node[i] at (4.72,-0.50){7};
+\node[i] at (5.44,-0.50){8};
+\node[i] at (6.16,-0.50){9};
+\node[i] at (6.88,-0.50){10};
+\node[i] at (7.60,-0.50){11};
+\node[i] at (8.32,-0.50){12};
+\node[i] at (9.04,-0.50){13};
+\node[i] at (9.76,-0.50){14};
+\node[i] at (10.48,-0.50){15};
+\node[anchor=west,font=\small] at (-1.6,-1.00){$P_1$};
+\node[c] at (0.40,-1.00){O};
+\node[c] at (1.12,-1.00){D};
+\node[c] at (1.84,-1.00){G};
+\node[c] at (2.56,-1.00){L};
+\node[c] at (3.28,-1.00){A};
+\node[c] at (4.00,-1.00){H};
+\node[c] at (4.72,-1.00){K};
+\node[c] at (5.44,-1.00){M};
+\node[c] at (6.16,-1.00){B};
+\node[c] at (6.88,-1.00){J};
+\node[c] at (7.60,-1.00){F};
+\node[c] at (8.32,-1.00){C};
+\node[c] at (9.04,-1.00){N};
+\node[c] at (9.76,-1.00){I};
+\node[c] at (10.48,-1.00){E};
+\node[anchor=west,font=\small] at (-1.6,-1.62){$P_2$};
+\node[c] at (0.40,-1.62){H};
+\node[c] at (1.12,-1.62){G};
+\node[c] at (1.84,-1.62){M};
+\node[c] at (2.56,-1.62){F};
+\node[c] at (3.28,-1.62){O};
+\node[c] at (4.00,-1.62){A};
+\node[c] at (4.72,-1.62){D};
+\node[c] at (5.44,-1.62){K};
+\node[c] at (6.16,-1.62){I};
+\node[c] at (6.88,-1.62){C};
+\node[c] at (7.60,-1.62){N};
+\node[c] at (8.32,-1.62){E};
+\node[c] at (9.04,-1.62){L};
+\node[c] at (9.76,-1.62){B};
+\node[c] at (10.48,-1.62){J};
+\end{tikzpicture}\end{center}
+\textbf{Single point crossover fails} \src{52}. After the 10th city, for example, child 1 would be O D G L A H K M B J N E L B J. L, B and J appear twice, and F, C and I are missing.
+
+\Needspace{7\baselineskip}
+\subsection{Cycle crossover}
+\src{54--55} \textbf{Step 1: find the cycles.} Start at the first place: O in $P_1$ stands above H in $P_2$. Find H in $P_1$: below it is A. Find A in $P_1$: below it is O. We are back. So O, H, A form cycle 1. Start again at the first place that is still free.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){$P_1$};
+\node[s] at (0.40,-0.62){O};
+\node[e] at (1.12,-0.62){D};
+\node[e] at (1.84,-0.62){G};
+\node[s] at (2.56,-0.62){L};
+\node[s] at (3.28,-0.62){A};
+\node[s] at (4.00,-0.62){H};
+\node[e] at (4.72,-0.62){K};
+\node[e] at (5.44,-0.62){M};
+\node[e] at (6.16,-0.62){B};
+\node[s] at (6.88,-0.62){J};
+\node[s] at (7.60,-0.62){F};
+\node[s] at (8.32,-0.62){C};
+\node[s] at (9.04,-0.62){N};
+\node[e] at (9.76,-0.62){I};
+\node[s] at (10.48,-0.62){E};
+\node[anchor=west,font=\small] at (-1.6,-1.12){Cycle};
+\node[i] at (0.40,-1.12){1};
+\node[i] at (1.12,-1.12){2};
+\node[i] at (1.84,-1.12){2};
+\node[i] at (2.56,-1.12){3};
+\node[i] at (3.28,-1.12){1};
+\node[i] at (4.00,-1.12){1};
+\node[i] at (4.72,-1.12){2};
+\node[i] at (5.44,-1.12){2};
+\node[i] at (6.16,-1.12){4};
+\node[i] at (6.88,-1.12){5};
+\node[i] at (7.60,-1.12){3};
+\node[i] at (8.32,-1.12){5};
+\node[i] at (9.04,-1.12){3};
+\node[i] at (9.76,-1.12){4};
+\node[i] at (10.48,-1.12){5};
+\node[anchor=west,font=\small] at (-1.6,-1.62){$P_2$};
+\node[s] at (0.40,-1.62){H};
+\node[e] at (1.12,-1.62){G};
+\node[e] at (1.84,-1.62){M};
+\node[s] at (2.56,-1.62){F};
+\node[s] at (3.28,-1.62){O};
+\node[s] at (4.00,-1.62){A};
+\node[e] at (4.72,-1.62){D};
+\node[e] at (5.44,-1.62){K};
+\node[e] at (6.16,-1.62){I};
+\node[s] at (6.88,-1.62){C};
+\node[s] at (7.60,-1.62){N};
+\node[s] at (8.32,-1.62){E};
+\node[s] at (9.04,-1.62){L};
+\node[e] at (9.76,-1.62){B};
+\node[s] at (10.48,-1.62){J};
+\end{tikzpicture}\end{center}
+\textbf{Step 2: copy.} Child 1 takes the \emph{odd} cycles from $P_1$ and the \emph{even} cycles from $P_2$. Child 2 does the opposite.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[s] at (0.40,-0.62){O};
+\node[e] at (1.12,-0.62){G};
+\node[e] at (1.84,-0.62){M};
+\node[s] at (2.56,-0.62){L};
+\node[s] at (3.28,-0.62){A};
+\node[s] at (4.00,-0.62){H};
+\node[e] at (4.72,-0.62){D};
+\node[e] at (5.44,-0.62){K};
+\node[e] at (6.16,-0.62){I};
+\node[s] at (6.88,-0.62){J};
+\node[s] at (7.60,-0.62){F};
+\node[s] at (8.32,-0.62){C};
+\node[s] at (9.04,-0.62){N};
+\node[e] at (9.76,-0.62){B};
+\node[s] at (10.48,-0.62){E};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Child 2};
+\node[s] at (0.40,-1.24){H};
+\node[e] at (1.12,-1.24){D};
+\node[e] at (1.84,-1.24){G};
+\node[s] at (2.56,-1.24){F};
+\node[s] at (3.28,-1.24){O};
+\node[s] at (4.00,-1.24){A};
+\node[e] at (4.72,-1.24){K};
+\node[e] at (5.44,-1.24){M};
+\node[e] at (6.16,-1.24){B};
+\node[s] at (6.88,-1.24){C};
+\node[s] at (7.60,-1.24){N};
+\node[s] at (8.32,-1.24){E};
+\node[s] at (9.04,-1.24){L};
+\node[e] at (9.76,-1.24){I};
+\node[s] at (10.48,-1.24){J};
+\end{tikzpicture}\end{center}
+\textbf{Why is it always valid?} \added{} A cycle uses the \emph{same set of cities}, in the \emph{same places}, in both parents. So exchanging a whole cycle cannot create or lose a city. Also, every city keeps a place that it had in one of the parents.
+
+\Needspace{7\baselineskip}
+\subsection{Partially mapped crossover (PMX)}
+\src{57--60} \textbf{Step 1.} Copy a subtour from $P_1$ to child 1, here places 6 to 10. The same places give a \textbf{map}: A--H, D--K, K--M, I--B, C--J.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.50){Place};
+\node[i] at (0.40,-0.50){1};
+\node[i] at (1.12,-0.50){2};
+\node[i] at (1.84,-0.50){3};
+\node[i] at (2.56,-0.50){4};
+\node[i] at (3.28,-0.50){5};
+\node[i] at (4.00,-0.50){6};
+\node[i] at (4.72,-0.50){7};
+\node[i] at (5.44,-0.50){8};
+\node[i] at (6.16,-0.50){9};
+\node[i] at (6.88,-0.50){10};
+\node[i] at (7.60,-0.50){11};
+\node[i] at (8.32,-0.50){12};
+\node[i] at (9.04,-0.50){13};
+\node[i] at (9.76,-0.50){14};
+\node[i] at (10.48,-0.50){15};
+\node[anchor=west,font=\small] at (-1.6,-1.00){$P_1$};
+\node[c] at (0.40,-1.00){O};
+\node[c] at (1.12,-1.00){D};
+\node[c] at (1.84,-1.00){G};
+\node[c] at (2.56,-1.00){L};
+\node[c] at (3.28,-1.00){A};
+\node[s] at (4.00,-1.00){H};
+\node[s] at (4.72,-1.00){K};
+\node[s] at (5.44,-1.00){M};
+\node[s] at (6.16,-1.00){B};
+\node[s] at (6.88,-1.00){J};
+\node[c] at (7.60,-1.00){F};
+\node[c] at (8.32,-1.00){C};
+\node[c] at (9.04,-1.00){N};
+\node[c] at (9.76,-1.00){I};
+\node[c] at (10.48,-1.00){E};
+\node[anchor=west,font=\small] at (-1.6,-1.62){$P_2$};
+\node[c] at (0.40,-1.62){H};
+\node[c] at (1.12,-1.62){G};
+\node[c] at (1.84,-1.62){M};
+\node[c] at (2.56,-1.62){F};
+\node[c] at (3.28,-1.62){O};
+\node[s] at (4.00,-1.62){A};
+\node[s] at (4.72,-1.62){D};
+\node[s] at (5.44,-1.62){K};
+\node[s] at (6.16,-1.62){I};
+\node[s] at (6.88,-1.62){C};
+\node[c] at (7.60,-1.62){N};
+\node[c] at (8.32,-1.62){E};
+\node[c] at (9.04,-1.62){L};
+\node[c] at (9.76,-1.62){B};
+\node[c] at (10.48,-1.62){J};
+\end{tikzpicture}\end{center}
+\textbf{Step 2.} The cities A, D, K, I, C of $P_2$ have lost their places. Find a new place for each, by following the map:
+\begin{itemize}
+\item \textbf{A:} H stands in its place. Where is H in $P_2$? Place 1, which is free. A goes to place 1.
+\item \textbf{D:} K stands in its place. K in $P_2$ is at place 8, but that is inside the subtour, where M stands. M in $P_2$ is at place 3, which is free. D goes to place 3.
+\item \textbf{K} is already in child 1. \quad \textbf{I} $\to$ B $\to$ place 14. \quad \textbf{C} $\to$ J $\to$ place 15.
+\end{itemize}
+\textbf{Step 3.} Copy all other cities straight from $P_2$, each to its own place.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[e] at (0.40,-0.62){A};
+\node[c] at (1.12,-0.62){G};
+\node[e] at (1.84,-0.62){D};
+\node[c] at (2.56,-0.62){F};
+\node[c] at (3.28,-0.62){O};
+\node[s] at (4.00,-0.62){H};
+\node[s] at (4.72,-0.62){K};
+\node[s] at (5.44,-0.62){M};
+\node[s] at (6.16,-0.62){B};
+\node[s] at (6.88,-0.62){J};
+\node[c] at (7.60,-0.62){N};
+\node[c] at (8.32,-0.62){E};
+\node[c] at (9.04,-0.62){L};
+\node[e] at (9.76,-0.62){I};
+\node[e] at (10.48,-0.62){C};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Child 2};
+\node[c] at (0.40,-1.24){O};
+\node[e] at (1.12,-1.24){M};
+\node[c] at (1.84,-1.24){G};
+\node[c] at (2.56,-1.24){L};
+\node[e] at (3.28,-1.24){H};
+\node[s] at (4.00,-1.24){A};
+\node[s] at (4.72,-1.24){D};
+\node[s] at (5.44,-1.24){K};
+\node[s] at (6.16,-1.24){I};
+\node[s] at (6.88,-1.24){C};
+\node[c] at (7.60,-1.24){F};
+\node[e] at (8.32,-1.24){J};
+\node[c] at (9.04,-1.24){N};
+\node[e] at (9.76,-1.24){B};
+\node[c] at (10.48,-1.24){E};
+\end{tikzpicture}\end{center}
+Child 2 is built in the same way, starting with the subtour of $P_2$.
+
+\Needspace{7\baselineskip}
+\subsection{Order crossover}
+\src{62} Copy a subtour from $P_1$, as before. Then fill the free places, from left to right, with the remaining cities \emph{in the order in which they appear in} $P_2$: G F O A D I C N E L.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[c] at (0.40,-0.62){G};
+\node[c] at (1.12,-0.62){F};
+\node[c] at (1.84,-0.62){O};
+\node[c] at (2.56,-0.62){A};
+\node[c] at (3.28,-0.62){D};
+\node[s] at (4.00,-0.62){H};
+\node[s] at (4.72,-0.62){K};
+\node[s] at (5.44,-0.62){M};
+\node[s] at (6.16,-0.62){B};
+\node[s] at (6.88,-0.62){J};
+\node[c] at (7.60,-0.62){I};
+\node[c] at (8.32,-0.62){C};
+\node[c] at (9.04,-0.62){N};
+\node[c] at (9.76,-0.62){E};
+\node[c] at (10.48,-0.62){L};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Child 2};
+\node[c] at (0.40,-1.24){O};
+\node[c] at (1.12,-1.24){G};
+\node[c] at (1.84,-1.24){L};
+\node[c] at (2.56,-1.24){H};
+\node[c] at (3.28,-1.24){M};
+\node[s] at (4.00,-1.24){A};
+\node[s] at (4.72,-1.24){D};
+\node[s] at (5.44,-1.24){K};
+\node[s] at (6.16,-1.24){I};
+\node[s] at (6.88,-1.24){C};
+\node[c] at (7.60,-1.24){B};
+\node[c] at (8.32,-1.24){J};
+\node[c] at (9.04,-1.24){F};
+\node[c] at (9.76,-1.24){N};
+\node[c] at (10.48,-1.24){E};
+\end{tikzpicture}\end{center}
+(In some books, the filling starts after the subtour instead of at place 1 \added. In this course it starts at place 1.)
+
+\Needspace{7\baselineskip}
+\subsection{Adjacency representation}
+\src{64--65} Write the cities in alphabetical order as an \textbf{index}. Under each index city, write the city that comes \emph{next} in the tour. For $P_1$: from A the tour goes to H, from B to J, from C to N, \dots
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.50){Index};
+\node[i] at (0.40,-0.50){A};
+\node[i] at (1.12,-0.50){B};
+\node[i] at (1.84,-0.50){C};
+\node[i] at (2.56,-0.50){D};
+\node[i] at (3.28,-0.50){E};
+\node[i] at (4.00,-0.50){F};
+\node[i] at (4.72,-0.50){G};
+\node[i] at (5.44,-0.50){H};
+\node[i] at (6.16,-0.50){I};
+\node[i] at (6.88,-0.50){J};
+\node[i] at (7.60,-0.50){K};
+\node[i] at (8.32,-0.50){L};
+\node[i] at (9.04,-0.50){M};
+\node[i] at (9.76,-0.50){N};
+\node[i] at (10.48,-0.50){O};
+\node[anchor=west,font=\small] at (-1.6,-1.00){$P_1$};
+\node[c] at (0.40,-1.00){H};
+\node[c] at (1.12,-1.00){J};
+\node[c] at (1.84,-1.00){N};
+\node[c] at (2.56,-1.00){G};
+\node[c] at (3.28,-1.00){O};
+\node[c] at (4.00,-1.00){C};
+\node[c] at (4.72,-1.00){L};
+\node[c] at (5.44,-1.00){K};
+\node[c] at (6.16,-1.00){E};
+\node[c] at (6.88,-1.00){F};
+\node[c] at (7.60,-1.00){M};
+\node[c] at (8.32,-1.00){A};
+\node[c] at (9.04,-1.00){B};
+\node[c] at (9.76,-1.00){I};
+\node[c] at (10.48,-1.00){D};
+\node[anchor=west,font=\small] at (-1.6,-1.62){$P_2$};
+\node[c] at (0.40,-1.62){D};
+\node[c] at (1.12,-1.62){J};
+\node[c] at (1.84,-1.62){N};
+\node[c] at (2.56,-1.62){K};
+\node[c] at (3.28,-1.62){L};
+\node[c] at (4.00,-1.62){O};
+\node[c] at (4.72,-1.62){M};
+\node[c] at (5.44,-1.62){G};
+\node[c] at (6.16,-1.62){C};
+\node[c] at (6.88,-1.62){H};
+\node[c] at (7.60,-1.62){I};
+\node[c] at (8.32,-1.62){B};
+\node[c] at (9.04,-1.62){F};
+\node[c] at (9.76,-1.62){E};
+\node[c] at (10.48,-1.62){A};
+\end{tikzpicture}\end{center}
+\textbf{Not every permutation is a tour.} \src{65} If A $\to$ B and B $\to$ A, there is a small cycle, and the other cities are never reached.
+
+\textbf{Question on slide 65: how many adjacency representations does a tour have?} The lecturer's hint is that it is not 1. \textbf{Answer} \added: \textbf{two}, one for each direction. It does not matter where the tour starts, because ``what comes after A'' does not depend on that. In path representation, a tour of $N$ cities has $2N$ versions: $N$ starting points times 2 directions. I checked this by code for 4, 5 and 6 cities.
+
+\textbf{Two crossovers use it} \src{66--67}. They need the next city quickly, without searching the whole tour.
+\begin{itemize}
+\item \textbf{Alternating edges:} take the next city from $P_1$, then from $P_2$, then $P_1$, and so on. \emph{Start with F:} $P_1$ gives C, $P_2$ gives N, $P_1$ gives I, and $P_2$ gives C, which is already used. Then choose a random city that is still free.
+\item \textbf{Heuristic crossover:} from each city, take the next city from the parent in which it is \emph{closer}. The same care is needed.
+\end{itemize}
+
+\Needspace{7\baselineskip}
+\subsection{Ordinal representation}
+\src{68--71} Number the cities in alphabetical order. Go along the path. For each city, write its \emph{current} number, then remove it, so that all later cities move up by one.
+
+\textbf{For $P_1$:} O is number 15. Remove it. D is number 4. Remove it. G \emph{was} 7, but D is gone, so it is 6. L was 12, and is now 10. A is 1. And so on:
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){$P_1$};
+\node[c] at (0.40,-0.62){O};
+\node[c] at (1.12,-0.62){D};
+\node[c] at (1.84,-0.62){G};
+\node[c] at (2.56,-0.62){L};
+\node[c] at (3.28,-0.62){A};
+\node[c] at (4.00,-0.62){H};
+\node[c] at (4.72,-0.62){K};
+\node[c] at (5.44,-0.62){M};
+\node[c] at (6.16,-0.62){B};
+\node[c] at (6.88,-0.62){J};
+\node[c] at (7.60,-0.62){F};
+\node[c] at (8.32,-0.62){C};
+\node[c] at (9.04,-0.62){N};
+\node[c] at (9.76,-0.62){I};
+\node[c] at (10.48,-0.62){E};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Ordinal};
+\node[c] at (0.40,-1.24){15};
+\node[c] at (1.12,-1.24){4};
+\node[c] at (1.84,-1.24){6};
+\node[c] at (2.56,-1.24){10};
+\node[c] at (3.28,-1.24){1};
+\node[c] at (4.00,-1.24){5};
+\node[c] at (4.72,-1.24){7};
+\node[c] at (5.44,-1.24){7};
+\node[c] at (6.16,-1.24){1};
+\node[c] at (6.88,-1.24){5};
+\node[c] at (7.60,-1.24){3};
+\node[c] at (8.32,-1.24){1};
+\node[c] at (9.04,-1.24){3};
+\node[c] at (9.76,-1.24){2};
+\node[c] at (10.48,-1.24){1};
+\node[anchor=west,font=\small] at (-1.6,-1.86){$P_2$};
+\node[c] at (0.40,-1.86){H};
+\node[c] at (1.12,-1.86){G};
+\node[c] at (1.84,-1.86){M};
+\node[c] at (2.56,-1.86){F};
+\node[c] at (3.28,-1.86){O};
+\node[c] at (4.00,-1.86){A};
+\node[c] at (4.72,-1.86){D};
+\node[c] at (5.44,-1.86){K};
+\node[c] at (6.16,-1.86){I};
+\node[c] at (6.88,-1.86){C};
+\node[c] at (7.60,-1.86){N};
+\node[c] at (8.32,-1.86){E};
+\node[c] at (9.04,-1.86){L};
+\node[c] at (9.76,-1.86){B};
+\node[c] at (10.48,-1.86){J};
+\node[anchor=west,font=\small] at (-1.6,-2.48){Ordinal};
+\node[c] at (0.40,-2.48){8};
+\node[c] at (1.12,-2.48){7};
+\node[c] at (1.84,-2.48){11};
+\node[c] at (2.56,-2.48){6};
+\node[c] at (3.28,-2.48){11};
+\node[c] at (4.00,-2.48){1};
+\node[c] at (4.72,-2.48){3};
+\node[c] at (5.44,-2.48){6};
+\node[c] at (6.16,-2.48){4};
+\node[c] at (6.88,-2.48){2};
+\node[c] at (7.60,-2.48){5};
+\node[c] at (8.32,-2.48){2};
+\node[c] at (9.04,-2.48){3};
+\node[c] at (9.76,-2.48){1};
+\node[c] at (10.48,-2.48){1};
+\end{tikzpicture}\end{center}
+\textbf{Exercise: how do you convert back?} \src{T 27:20} Do the same from the other side. Read 15: the 15th city is O; write it and remove it. Read 4: the 4th city left is D; write it and remove it. And so on.
+
+\textbf{The advantage: single point crossover now works.} \textbf{Exercise: try it} \src{71}. Cut after place 10:
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[s] at (0.40,-0.62){15};
+\node[s] at (1.12,-0.62){4};
+\node[s] at (1.84,-0.62){6};
+\node[s] at (2.56,-0.62){10};
+\node[s] at (3.28,-0.62){1};
+\node[s] at (4.00,-0.62){5};
+\node[s] at (4.72,-0.62){7};
+\node[s] at (5.44,-0.62){7};
+\node[s] at (6.16,-0.62){1};
+\node[s] at (6.88,-0.62){5};
+\node[c] at (7.60,-0.62){5};
+\node[c] at (8.32,-0.62){2};
+\node[c] at (9.04,-0.62){3};
+\node[c] at (9.76,-0.62){1};
+\node[c] at (10.48,-0.62){1};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Path};
+\node[s] at (0.40,-1.24){O};
+\node[s] at (1.12,-1.24){D};
+\node[s] at (1.84,-1.24){G};
+\node[s] at (2.56,-1.24){L};
+\node[s] at (3.28,-1.24){A};
+\node[s] at (4.00,-1.24){H};
+\node[s] at (4.72,-1.24){K};
+\node[s] at (5.44,-1.24){M};
+\node[s] at (6.16,-1.24){B};
+\node[s] at (6.88,-1.24){J};
+\node[c] at (7.60,-1.24){N};
+\node[c] at (8.32,-1.24){E};
+\node[c] at (9.04,-1.24){I};
+\node[c] at (9.76,-1.24){C};
+\node[c] at (10.48,-1.24){F};
+\node[anchor=west,font=\small] at (-1.6,-1.86){Child 2};
+\node[e] at (0.40,-1.86){8};
+\node[e] at (1.12,-1.86){7};
+\node[e] at (1.84,-1.86){11};
+\node[e] at (2.56,-1.86){6};
+\node[e] at (3.28,-1.86){11};
+\node[e] at (4.00,-1.86){1};
+\node[e] at (4.72,-1.86){3};
+\node[e] at (5.44,-1.86){6};
+\node[e] at (6.16,-1.86){4};
+\node[e] at (6.88,-1.86){2};
+\node[c] at (7.60,-1.86){3};
+\node[c] at (8.32,-1.86){1};
+\node[c] at (9.04,-1.86){3};
+\node[c] at (9.76,-1.86){2};
+\node[c] at (10.48,-1.86){1};
+\node[anchor=west,font=\small] at (-1.6,-2.48){Path};
+\node[e] at (0.40,-2.48){H};
+\node[e] at (1.12,-2.48){G};
+\node[e] at (1.84,-2.48){M};
+\node[e] at (2.56,-2.48){F};
+\node[e] at (3.28,-2.48){O};
+\node[e] at (4.00,-2.48){A};
+\node[e] at (4.72,-2.48){D};
+\node[e] at (5.44,-2.48){K};
+\node[e] at (6.16,-2.48){I};
+\node[e] at (6.88,-2.48){C};
+\node[c] at (7.60,-2.48){J};
+\node[c] at (8.32,-2.48){B};
+\node[c] at (9.04,-2.48){N};
+\node[c] at (9.76,-2.48){L};
+\node[c] at (10.48,-2.48){E};
+\end{tikzpicture}\end{center}
+\textbf{Why does it always work?} \added
+\begin{enumerate}
+\item At place $i$, there are $N-i+1$ cities left. So any number from 1 to $N-i+1$ is allowed there.
+\item In both parents, the number at place $i$ is in this range.
+\item Crossover does not move a number to another \emph{place}. So in the child, the number at place $i$ is still in the range.
+\item Decoding takes a city that is left, and removes it. So no city can appear twice. The child is a tour. $\square$
+\end{enumerate}
+\textbf{The price} \added: the child keeps the first part of one parent, but after the cut the same numbers mean \emph{different cities}. So the second part may look like neither parent.
+
+\Needspace{30\baselineskip}
+\subsection{In Python \texorpdfstring{\added}{[Added]}}
+The lecturer asks you to write the conversion to ordinal representation \src{T 22:55}. Places are counted from 0 here, so places 6 to 10 are \texttt{5, 10}.
+\begin{lstlisting}
+def cycle_crossover(p, q):
+    n, number, k = len(p), [0] * len(p), 0
+    for start in range(n):
+        if number[start]:
+            continue
+        k, i = k + 1, start
+        while not number[i]:
+            number[i] = k
+            i = p.index(q[i])
+    return [p[i] if number[i] % 2 else q[i] for i in range(n)]
+
+def pmx(p, q, a, b):                    # copies p[a:b]
+    child = list(q)
+    child[a:b] = p[a:b]
+    for i in range(a, b):
+        if q[i] not in p[a:b]:
+            j = i
+            while a <= j < b:           # follow the map until a free place
+                j = q.index(p[j])
+            child[j] = q[i]
+    return child
+
+def order_crossover(p, q, a, b):
+    rest = [c for c in q if c not in p[a:b]]
+    return rest[:a] + list(p[a:b]) + rest[a:]
+
+def to_adjacency(p):
+    after = {p[i - 1]: p[i] for i in range(len(p))}
+    return [after[c] for c in sorted(p)]
+
+def to_ordinal(p):
+    left, out = sorted(p), []
+    for c in p:
+        out.append(left.index(c) + 1)
+        left.remove(c)
+    return out
+
+def from_ordinal(numbers, cities):
+    left = sorted(cities)
+    return [left.pop(k - 1) for k in numbers]
+
+P1, P2 = "ODGLAHKMBJFCNIE", "HGMFOADKICNELBJ"
+print("".join(cycle_crossover(P1, P2)))         # OGMLAHDKIJFCNBE
+print("".join(pmx(P1, P2, 5, 10)))              # AGDFOHKMBJNELIC
+print("".join(order_crossover(P1, P2, 5, 10)))  # GFOADHKMBJICNEL
+print("".join(to_adjacency(P1)))                # HJNGOCLKEFMABID
+a, b = to_ordinal(P1), to_ordinal(P2)
+print("".join(from_ordinal(a[:10] + b[10:], P1)))   # ODGLAHKMBJNEICF
+\end{lstlisting}
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item \textbf{Cycle:} taking \emph{odd} cycles from $P_2$ for child 1.
+\item \textbf{PMX:} stopping the chain too early. Go on while the new place is still \emph{inside} the subtour.
+\item \textbf{PMX and order:} confusing them. PMX keeps the other cities in their \emph{places} of $P_2$. Order keeps only their \emph{order}.
+\item \textbf{Adjacency:} reading it as a path. H J N \dots{} does not mean that you go from H to J.
+\item \textbf{Ordinal:} using the old numbers after a city has been removed.
+\end{itemize}
+
+\newpage
+\section{Lecture 4.5: Emergent systems and ant colony optimization}
+\begin{idea}
+Many simple units, each with simple rules, can together do something complex: this is \textbf{emergence}. Ants find short paths because they follow chemical trails, and shorter paths get stronger trails. \textbf{Ant colony optimization (ACO)} copies this. \src{72--98}
+\end{idea}
+\textbf{Link to the previous lectures.} Like a GA, it uses a population. But the ants share information through the \emph{trails}, and not by exchanging genes.
+
+\Needspace{7\baselineskip}
+\subsection{Emergent systems}
+\src{74--86} \textbf{Examples:} an ant colony, the brain (about 100 billion neurons), a flock of birds, sand dunes, cyclones, the stock market.
+
+\textbf{Conway's Game of Life} (1970) \src{75}. Each cell of a grid is alive or dead. In each time step, count its 8 neighbours:
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}\toprule
+\textbf{Cell now} & \textbf{Living neighbours} & \textbf{Next} & \textbf{Reason}\\\midrule
+alive & fewer than 2 & dead & lonely\\
+alive & 2 or 3 & alive & stable\\
+alive & more than 3 & dead & overcrowded\\
+dead & exactly 3 & alive & resurrection\\\bottomrule
+\end{tabular}\end{center}
+\begin{itemize}
+\item A \textbf{square} of four never changes: each cell has 3 living neighbours.
+\item A \textbf{row of three} turns by $90^\circ$ in each step. The two ends have one neighbour and die. The cells above and below the middle have three, and come alive.
+\item A \textbf{glider} has the same shape again after 4 steps, but one cell further along the diagonal. It seems to \emph{move}, though no cell ever moves. \src{76, T 05:07}
+\end{itemize}
+\textbf{Other examples, in one line each.} \emph{Fractals}, such as the Sierpinski triangle, are patterns that look alike at every scale \src{77--78}. An \emph{artificial neuron} computes a function of its inputs; a \emph{neural network} learns its weights with backpropagation \src{83--84}. Karl Sims evolved virtual creatures that learned to walk \src{85--86}.
+
+\Needspace{7\baselineskip}
+\subsection{How ants find food}
+\src{88--93}
+\begin{enumerate}
+\item Ants go out in random directions. Each leaves a trail of \textbf{pheromone}.
+\item An ant that finds food goes back along its \emph{own} trail.
+\item New ants tend to follow a trail. They add pheromone, so a good trail gets stronger, and the others are left.
+\item A \emph{shorter} path takes less time, so it gets more pheromone in the same time. If an obstacle is put in the way, the ants soon find the shortest way around it. \src{T 20:19}
+\end{enumerate}
+
+\Needspace{21\baselineskip}
+\subsection{The algorithm for TSP}
+\src{95--96} (Marco Dorigo, 1992)
+\begin{algorithmic}[1]
+\Function{TSP-ACO}{}
+\State bestTour $\gets$ nil
+\Repeat
+\State randomly place $M$ ants on $N$ cities
+\For{each ant $a$} \Comment{construct tour}
+\For{$n\gets 1$ to $N$}
+\State ant $a$ selects an edge from the distribution $P^a_n$
+\EndFor
+\EndFor
+\State update bestTour
+\For{each ant $a$} \Comment{update pheromone}
+\For{each edge $(u,v)$ in the ant's tour}
+\State deposit pheromone $\propto$ 1/tour-length on edge $(u,v)$
+\EndFor
+\EndFor
+\Until{some termination criteria}
+\State \Return bestTour
+\EndFunction
+\end{algorithmic}
+
+\Needspace{7\baselineskip}
+\subsection{Formula 1: which city next?}
+\src{97} Ant $k$ is in city $i$. For every city $j$ that it may still visit:
+\[P^k_{ij}(t)=\frac{[\tau_{ij}(t)]^{\alpha}\,[\eta_{ij}]^{\beta}}{\sum_{h\in allowed_k(t)}[\tau_{ih}(t)]^{\alpha}\,[\eta_{ih}]^{\beta}},\qquad P^k_{ij}(t)=0\text{ for cities that are not allowed.}\]
+\begin{itemize}
+\item $\tau_{ij}$ is the \textbf{pheromone} on the edge: what \emph{earlier ants} found.
+\item $\eta_{ij}$ is the \textbf{visibility}, $1/distance$: the \emph{nearest neighbour} heuristic.
+\item $\alpha$ and $\beta$ say how much each one counts. \added{} With $\alpha=0$, the ants ignore the trails. With $\beta=0$, they ignore the distances.
+\item \textbf{Allowed} means not visited yet. This prevents small cycles. \src{T 24:08}
+\end{itemize}
+\textbf{Example} \added. From A, the distances are B 4, C 2, D 5. The pheromone is 3 on AB, and 1 on AC and AD. $\alpha=\beta=1$.
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}\toprule
+& $\tau$ & $\eta$ & $\tau\cdot\eta$ & $P$\\\midrule
+B & 3 & 0.25 & 0.75 & \textbf{0.52}\\
+C & 1 & 0.50 & 0.50 & 0.34\\
+D & 1 & 0.20 & 0.20 & 0.14\\\midrule
+& & & 1.45 & 1\\\bottomrule
+\end{tabular}\end{center}
+C is nearer, but the trail makes B more likely. With equal pheromone, C would lead with 0.53, against 0.26 for B.
+
+\Needspace{7\baselineskip}
+\subsection{Formula 2: how does the pheromone change?}
+\src{98} After all ants have finished their tours, which takes $n$ time steps:
+\[\tau_{ij}(t+n)=(1-\rho)\,\tau_{ij}(t)+\Delta\tau_{ij}(t,t+n),\qquad \Delta\tau_{ij}=\sum_{\text{ants }k\text{ that used }ij}\frac{Q}{L_k}.\]
+\begin{itemize}
+\item $\rho$ is the rate of \textbf{evaporation}. Old trails fade, so early mistakes are forgotten \added.
+\item $L_k$ is the length of ant $k$'s tour, and $Q$ is a constant. A \emph{short} tour deposits \emph{more}, and the same amount on \emph{each} of its edges.
+\end{itemize}
+\textbf{Example} \added. $\tau=2$, $\rho=0.1$, $Q=100$. Two ants used the edge, with tours of length 50 and 40. A third ant did not. New value: $0.9\cdot2+\frac{100}{50}+\frac{100}{40}=1.8+2+2.5=\mathbf{6.3}$.
+
+\Needspace{7\baselineskip}
+\subsection{Common mistakes \texorpdfstring{\added}{[Added]}}
+\begin{itemize}
+\item Always going to the city with the highest $P$. The choice is \emph{random}, with these probabilities. (At \textbf{T 24:08} the lecturer first says ``highest probability'', and then explains that it is stochastic.)
+\item Using the length of the \emph{edge} in $Q/L_k$. It is the length of the whole \emph{tour}.
+\item Applying evaporation only to the edges that were used. It applies to all edges.
+\end{itemize}
+
+\newpage
+\section{Week 4: comparing the algorithms}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYYY@{}}\toprule
+& \textbf{Iterated hill climbing} & \textbf{Simulated annealing} & \textbf{Genetic algorithm} & \textbf{Ant colony}\\\midrule
+Works with & one node, many runs & one node & a population & many ants\\
+What is random & the start & the neighbour, and the acceptance & selection, mating, cut, mutation & the next city\\
+Next candidate & best of all neighbours & one random neighbour & crossover of two parents & a new tour, built city by city\\
+How it escapes & starts again elsewhere & accepts worse moves & mixes parts of parents & random choice, evaporation\\
+Remembers & the best node & best node, $T$ & the population & pheromone on the edges\\
+Parameters & $N$ & start $T$, cooling, $M$, epochs & $N$, $k$, mutation rate & $M$, $\alpha$, $\beta$, $\rho$, $Q$\\
+Good when & the footprint is large & jagged, with a broad trend & good parts can be combined & the problem is a graph search\\
+Danger & many peaks, small footprint & cooling too fast \added & loss of diversity & all ants on one poor tour \added\\
+Finds the optimum? & not guaranteed & not guaranteed & not guaranteed & not guaranteed\\\bottomrule
+\end{tabularx}\end{center}
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}lYYY@{}}\toprule
+TSP crossover & \textbf{Representation} & \textbf{Child 1 takes} & \textbf{Always a valid tour?}\\\midrule
+Single point & path & first part $P_1$, second part $P_2$ & \textbf{no}\\
+Cycle & path & odd cycles from $P_1$, even from $P_2$ & yes\\
+PMX & path & subtour from $P_1$; others at their places in $P_2$, or through the map & yes\\
+Order & path & subtour from $P_1$; others in the order of $P_2$ & yes\\
+Alternating edges & adjacency & edges from $P_1$ and $P_2$ in turn & only with a random repair\\
+Heuristic & adjacency & the shorter of the two next edges & only with a random repair\\
+Single point & ordinal & first part $P_1$, second part $P_2$ & yes\\\bottomrule
+\end{tabularx}\end{center}
+
+\newpage
+\section{Week 4: one-page revision sheet}
+{\small\setlist{itemsep=1pt,topsep=2pt}
+\textbf{SAT.} $2^N$ candidates; $h$ = satisfied clauses; 2SAT in P, 3SAT NP-complete; hardest near $m/n=4.3$. TSP: $N!$.
+
+\textbf{Iterated hill climbing.} $N$ random starts, keep the best. $P(\text{success})=1-(1-p)^N$.
+
+\textbf{Simulated annealing.} One random neighbour. $\Delta E=eval(v_N)-eval(v_C)$ (maximise). $P=\frac{1}{1+e^{-\Delta E/T}}$.
+\begin{itemize}
+\item $\Delta E=0$: $P=0.5$. \quad $T\to\infty$: $P=0.5$, random walk. \quad $T\to0$: $P=1$ or $0$, hill climbing.
+\item Start hot (explore), cool down (exploit). Leaving a high peak is harder than leaving a low one.
+\end{itemize}
+\textbf{Genetic algorithm.} Selection $f_i/\sum f$, expected copies $f_i/\bar f$, crossover, mutation, replace the $k$ weakest. Needs a large and diverse population. A gene that is missing in all members comes back only by mutation.
+
+\textbf{TSP crossovers} (child 1)
+\begin{itemize}
+\item \textbf{Cycle:} $P_1\downarrow P_2$, find it in $P_1$, repeat. Odd cycles from $P_1$, even from $P_2$.
+\item \textbf{PMX:} subtour from $P_1$. Displaced city $x$: look at the city of $P_1$ in its place, find that city in $P_2$; go on until the place is outside the subtour. The rest straight from $P_2$.
+\item \textbf{Order:} subtour from $P_1$, the rest left to right in the order of $P_2$.
+\end{itemize}
+\textbf{Adjacency:} under index X, write the city after X. Not every permutation is a tour. 2 versions of each tour (path: $2N$).\\
+\textbf{Ordinal:} write the current number, remove the city. Single point crossover is valid.
+
+\textbf{Game of Life.} Alive with 2 or 3: lives. Dead with exactly 3: comes alive. All others: dead.
+
+\textbf{ACO.} $P_{ij}\propto\tau_{ij}^{\alpha}\eta_{ij}^{\beta}$ over the allowed cities, $\eta=1/d$. \quad $\tau\gets(1-\rho)\tau+\sum Q/L_k$.
+
+\textbf{Do not lose marks by}
+\begin{itemize}
+\item using the wrong sign of $\Delta E$ in a minimisation problem;
+\item giving the probability when the question asks for expected copies;
+\item stopping a PMX chain inside the subtour;
+\item using old numbers in the ordinal representation;
+\item forgetting evaporation, or using the edge length instead of the tour length.
+\end{itemize}
+}
+
+\newpage
+\section{Practice questions \texorpdfstring{\added}{[Added]}}
+These are my own questions, not past papers. Solutions are in Section~\ref{sec:prac}.
+For questions 5 to 8 the parents are \textbf{$P_1$ = D A B H G C F E} and \textbf{$P_2$ = H G D B F E A C}.
+\begin{enumerate}[label=\textbf{\arabic*.},itemsep=5pt]
+\item \textbf{(Easy)} Maximisation. The current node has value 50, a random neighbour has 44. With what probability does simulated annealing move there if (a) $T=6$, (b) $T=60$? (c) With $T=6$, what is the probability of the opposite move, from 44 to 50?
+\item \textbf{(Easy)} Hill climbing reaches the global maximum from 20\% of the start nodes. (a) What is the chance of success with 5 random starts? (b) How many starts give at least 95\%?
+\item \textbf{(Easy)} A population has the fitness values 10, 30, 40, 20. (a) Give the selection probabilities and the expected copies. (b) The random number is 55, out of a total of 100. Who is selected? (c) The candidates are 10110, 10010, 00110, 10100. Which bits can never become 1 by crossover?
+\item \textbf{(Medium)} The index is A B C D E. (a) Write the tour C A E B D in adjacency representation. (b) Is C A B E D, in adjacency representation, a tour?
+\item \textbf{(Medium)} Find the cycles, and give both children of cycle crossover.
+\item \textbf{(Medium)} Give both children of PMX, with the subtour at places 3 to 5.
+\item \textbf{(Medium)} Give both children of order crossover, with the same subtour.
+\item \textbf{(Exam)} Write both parents in ordinal representation. Do a single point crossover after place 4. Give both children as paths. What happens if you cut the \emph{paths} after place 4 instead?
+\item \textbf{(Exam)} An ant is in city A. The distances are B 4, C 2, D 5. The pheromone is AB 3, AC 1, AD 1. (a) Compute the probabilities for $\alpha=1$, $\beta=2$. (b) Compare with $\beta=1$ in the notes. (c) Now $\tau_{AB}=3$, $\rho=0.2$ and $Q=60$. One ant with a tour of length 30 used AB, and another with length 20 did not. What is the new $\tau_{AB}$?
+\item \textbf{(Exam)} True or false? Give a reason. (a) Simulated annealing at a very high temperature is like hill climbing. (b) In simulated annealing, a better neighbour is always accepted. (c) A candidate with an expected number of copies of 0.2 can still be selected. (d) In cycle crossover, every city of a child stands in a place that it had in one of the parents. (e) In ACO, an edge that no ant uses keeps its pheromone.
+\end{enumerate}
+
+\newpage
+\section{Solutions to the practice questions \texorpdfstring{\added}{[Added]}}\label{sec:prac}
+I checked all results by running code.
+
+\textbf{1.} $\Delta E=44-50=-6$. (a) $P=\frac{1}{1+e^{6/6}}=\frac{1}{1+2.718}=\mathbf{0.27}$. (b) $P=\frac{1}{1+e^{0.1}}=\mathbf{0.48}$: when it is hot, the difference hardly matters. (c) $\Delta E=+6$, so $P=\frac{1}{1+e^{-1}}=\mathbf{0.73}$, which is $1-0.27$.
+
+\textbf{2.} (a) $1-0.8^5=\mathbf{0.67}$. (b) We need $0.8^N\le0.05$. $0.8^{13}=0.055$ is too large, and $0.8^{14}=0.044$. So \textbf{14 starts}.
+
+\textbf{3.} (a) Probabilities 0.1, 0.3, 0.4, 0.2. Times 4: \textbf{0.4, 1.2, 1.6, 0.8} copies. (b) The running sums are 10, 40, 80, 100. The first one above 55 is 80: the \textbf{third} candidate. (c) The \textbf{second} and the \textbf{fifth} bit are 0 in all four. They need mutation.
+
+\textbf{4.} (a) After A comes E, after B comes D, after C comes A, after D comes C (back to the start), after E comes B: \textbf{E D A C B}. (b) \textbf{No.} It says A $\to$ C, C $\to$ B, B $\to$ A. This is a cycle of three cities, and D and E are left out.
+
+\textbf{5.} Place 1: D $\to$ H; H is in $P_1$ at place 4, above B; B is at place 3, above D. Cycle 1: places 1, 3, 4. Place 2: A $\to$ G $\to$ F $\to$ A. Cycle 2: places 2, 5, 7. Place 6: C $\to$ E $\to$ C. Cycle 3: places 6, 8.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){$P_1$};
+\node[s] at (0.40,-0.62){D};
+\node[e] at (1.12,-0.62){A};
+\node[s] at (1.84,-0.62){B};
+\node[s] at (2.56,-0.62){H};
+\node[e] at (3.28,-0.62){G};
+\node[s] at (4.00,-0.62){C};
+\node[e] at (4.72,-0.62){F};
+\node[s] at (5.44,-0.62){E};
+\node[anchor=west,font=\small] at (-1.6,-1.12){Cycle};
+\node[i] at (0.40,-1.12){1};
+\node[i] at (1.12,-1.12){2};
+\node[i] at (1.84,-1.12){1};
+\node[i] at (2.56,-1.12){1};
+\node[i] at (3.28,-1.12){2};
+\node[i] at (4.00,-1.12){3};
+\node[i] at (4.72,-1.12){2};
+\node[i] at (5.44,-1.12){3};
+\node[anchor=west,font=\small] at (-1.6,-1.62){$P_2$};
+\node[s] at (0.40,-1.62){H};
+\node[e] at (1.12,-1.62){G};
+\node[s] at (1.84,-1.62){D};
+\node[s] at (2.56,-1.62){B};
+\node[e] at (3.28,-1.62){F};
+\node[s] at (4.00,-1.62){E};
+\node[e] at (4.72,-1.62){A};
+\node[s] at (5.44,-1.62){C};
+\node[anchor=west,font=\small] at (-1.6,-2.24){Child 1};
+\node[s] at (0.40,-2.24){D};
+\node[e] at (1.12,-2.24){G};
+\node[s] at (1.84,-2.24){B};
+\node[s] at (2.56,-2.24){H};
+\node[e] at (3.28,-2.24){F};
+\node[s] at (4.00,-2.24){C};
+\node[e] at (4.72,-2.24){A};
+\node[s] at (5.44,-2.24){E};
+\node[anchor=west,font=\small] at (-1.6,-2.86){Child 2};
+\node[s] at (0.40,-2.86){H};
+\node[e] at (1.12,-2.86){A};
+\node[s] at (1.84,-2.86){D};
+\node[s] at (2.56,-2.86){B};
+\node[e] at (3.28,-2.86){G};
+\node[s] at (4.00,-2.86){E};
+\node[e] at (4.72,-2.86){F};
+\node[s] at (5.44,-2.86){C};
+\end{tikzpicture}\end{center}
+
+\textbf{6.} \emph{Child 1:} copy B H G to places 3 to 5. The map is D--B, B--H, F--G. D $\to$ B $\to$ (B is in $P_2$ at place 4, inside) H $\to$ place 1. F $\to$ G $\to$ place 2. B is already there. The rest, E A C, straight from $P_2$. \emph{Child 2:} copy D B F. H $\to$ B $\to$ (in $P_1$ at place 3, inside) D $\to$ place 1. G $\to$ F $\to$ place 7. The rest, A C E, straight from $P_1$.
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[c] at (0.40,-0.62){D};
+\node[c] at (1.12,-0.62){F};
+\node[s] at (1.84,-0.62){B};
+\node[s] at (2.56,-0.62){H};
+\node[s] at (3.28,-0.62){G};
+\node[c] at (4.00,-0.62){E};
+\node[c] at (4.72,-0.62){A};
+\node[c] at (5.44,-0.62){C};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Child 2};
+\node[c] at (0.40,-1.24){H};
+\node[c] at (1.12,-1.24){A};
+\node[s] at (1.84,-1.24){D};
+\node[s] at (2.56,-1.24){B};
+\node[s] at (3.28,-1.24){F};
+\node[c] at (4.00,-1.24){C};
+\node[c] at (4.72,-1.24){G};
+\node[c] at (5.44,-1.24){E};
+\end{tikzpicture}\end{center}
+
+\textbf{7.} \emph{Child 1:} without B, H, G, the order in $P_2$ is D F E A C. \emph{Child 2:} without D, B, F, the order in $P_1$ is A H G C E. (Child 1 happens to be the same as in PMX. Usually they differ, as child 2 shows.)
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-1.6,-0.62){Child 1};
+\node[c] at (0.40,-0.62){D};
+\node[c] at (1.12,-0.62){F};
+\node[s] at (1.84,-0.62){B};
+\node[s] at (2.56,-0.62){H};
+\node[s] at (3.28,-0.62){G};
+\node[c] at (4.00,-0.62){E};
+\node[c] at (4.72,-0.62){A};
+\node[c] at (5.44,-0.62){C};
+\node[anchor=west,font=\small] at (-1.6,-1.24){Child 2};
+\node[c] at (0.40,-1.24){A};
+\node[c] at (1.12,-1.24){H};
+\node[s] at (1.84,-1.24){D};
+\node[s] at (2.56,-1.24){B};
+\node[s] at (3.28,-1.24){F};
+\node[c] at (4.00,-1.24){G};
+\node[c] at (4.72,-1.24){C};
+\node[c] at (5.44,-1.24){E};
+\end{tikzpicture}\end{center}
+
+\textbf{8.}
+\begin{center}\begin{tikzpicture}[c/.style={draw=black!60,minimum width=0.72cm,minimum height=.52cm,inner sep=0pt,font=\small},s/.style={c,fill=ink!15},e/.style={c,fill=warnc!25},h/.style={c,fill=ink,text=white},i/.style={minimum width=0.72cm,inner sep=0pt,font=\scriptsize,text=black!65}]
+\node[anchor=west,font=\small] at (-2.4,-0.62){$P_1$ ordinal};
+\node[s] at (0.40,-0.62){4};
+\node[s] at (1.12,-0.62){1};
+\node[s] at (1.84,-0.62){1};
+\node[s] at (2.56,-0.62){5};
+\node[c] at (3.28,-0.62){4};
+\node[c] at (4.00,-0.62){1};
+\node[c] at (4.72,-0.62){2};
+\node[c] at (5.44,-0.62){1};
+\node[anchor=west,font=\small] at (-2.4,-1.24){$P_2$ ordinal};
+\node[e] at (0.40,-1.24){8};
+\node[e] at (1.12,-1.24){7};
+\node[e] at (1.84,-1.24){4};
+\node[e] at (2.56,-1.24){2};
+\node[c] at (3.28,-1.24){4};
+\node[c] at (4.00,-1.24){3};
+\node[c] at (4.72,-1.24){1};
+\node[c] at (5.44,-1.24){1};
+\node[anchor=west,font=\small] at (-2.4,-1.86){Child 1};
+\node[s] at (0.40,-1.86){4};
+\node[s] at (1.12,-1.86){1};
+\node[s] at (1.84,-1.86){1};
+\node[s] at (2.56,-1.86){5};
+\node[c] at (3.28,-1.86){4};
+\node[c] at (4.00,-1.86){3};
+\node[c] at (4.72,-1.86){1};
+\node[c] at (5.44,-1.86){1};
+\node[anchor=west,font=\small] at (-2.4,-2.48){Path};
+\node[s] at (0.40,-2.48){D};
+\node[s] at (1.12,-2.48){A};
+\node[s] at (1.84,-2.48){B};
+\node[s] at (2.56,-2.48){H};
+\node[c] at (3.28,-2.48){G};
+\node[c] at (4.00,-2.48){F};
+\node[c] at (4.72,-2.48){C};
+\node[c] at (5.44,-2.48){E};
+\node[anchor=west,font=\small] at (-2.4,-3.10){Child 2};
+\node[e] at (0.40,-3.10){8};
+\node[e] at (1.12,-3.10){7};
+\node[e] at (1.84,-3.10){4};
+\node[e] at (2.56,-3.10){2};
+\node[c] at (3.28,-3.10){4};
+\node[c] at (4.00,-3.10){1};
+\node[c] at (4.72,-3.10){2};
+\node[c] at (5.44,-3.10){1};
+\node[anchor=west,font=\small] at (-2.4,-3.72){Path};
+\node[e] at (0.40,-3.72){H};
+\node[e] at (1.12,-3.72){G};
+\node[e] at (1.84,-3.72){D};
+\node[e] at (2.56,-3.72){B};
+\node[c] at (3.28,-3.72){F};
+\node[c] at (4.00,-3.72){A};
+\node[c] at (4.72,-3.72){E};
+\node[c] at (5.44,-3.72){C};
+\end{tikzpicture}\end{center}
+Both are valid. Cutting the \emph{paths} gives D A B H F E A C: \textbf{A appears twice} and G is missing. So it is not a tour.
+
+\textbf{9.} (a) $\tau\cdot\eta^2$: B $3/16=0.1875$, C $1/4=0.25$, D $1/25=0.04$. The sum is 0.4775. So \textbf{B 0.39, C 0.52, D 0.08}. (b) With $\beta=1$, B was most likely (0.52). A larger $\beta$ gives more weight to the distance, and now the nearest city, C, leads. (c) $0.8\cdot3+\frac{60}{30}=2.4+2=\mathbf{4.4}$. The second ant adds nothing to this edge.
+
+\textbf{10.} (a) \textbf{False.} It is like a random walk: $P\approx0.5$ for every neighbour.
+
+(b) \textbf{False.} The sigmoid gives a probability below 1. For a small improvement at a high $T$, it is only a little above 0.5.
+
+(c) \textbf{True.} The wheel is random. The expected number is only an average.
+
+(d) \textbf{True.} Whole cycles are copied, place by place.
+
+(e) \textbf{False.} Evaporation reduces it: $\tau\gets(1-\rho)\tau$.
+
+\end{document}
